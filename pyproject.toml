@@ -18,7 +18,7 @@ dependencies = [
     "boto3>=1.26", # AWS S3 client for brainio lite; the floor stops resolvers backtracking to boto3 0.x, whose botocore 0.x fails to import on Python 3.10+
     "netCDF4", # NetCDF file format for brainio lite
     "xarray<2022.6",  # groupby bug was introduced in index refactor: https://github.com/pydata/xarray/issues/6836
-    "pandas", # DataFrames for brainio lite
+    "pandas<3", # DataFrames for brainio lite; xarray<2022.6 cannot write pandas 3 string columns
     "Pillow", # Image processing for brainio lite
     "psycopg2-binary", # postgres driver
     # submission
