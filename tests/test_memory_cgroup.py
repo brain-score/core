@@ -1,4 +1,5 @@
 """The available host memory is bounded by the memory limit of the process's control group (v1 and v2)."""
+import logging
 from pathlib import Path
 
 import psutil
@@ -56,3 +57,43 @@ def test_no_control_group_file_leaves_the_host_available_memory(monkeypatch, tmp
     assert memory._cgroup_available() is None
     available = memory.get_host_available_memory()
     assert abs(available - psutil.virtual_memory().available) < 2 ** 30      # the host's, as before
+
+
+def test_a_limit_on_an_ancestor_group_counts(tmp_path, monkeypatch):
+    # The job's own group has no limit; its parent has one, and the grandparent a larger one.
+    _tree(tmp_path, monkeypatch, '0::/batch/job', {
+        'batch/job/memory.max': 'max', 'batch/job/memory.current': str(2 ** 20),
+        'batch/memory.max': str(LIMIT), 'batch/memory.current': str(2 ** 20),
+        'memory.max': str(4 * LIMIT), 'memory.current': str(2 ** 20)})
+    assert memory._cgroup_limit() == (LIMIT - 2 ** 20, LIMIT, 2 ** 20)
+    assert memory.get_host_available_memory() == LIMIT - 2 ** 20
+
+
+def _refusal_and_estimate(monkeypatch, caplog, group):
+    from unittest.mock import patch
+    from tests.test_memory import FakeBenchmark, FakeModel, _mock_memory
+    monkeypatch.setattr(memory, '_cgroup_limit', lambda: group)
+    with caplog.at_level(logging.INFO, logger='brainscore_core.memory'), \
+            patch('brainscore_core.memory.get_host_available_memory', return_value=300_000_000), \
+            _mock_memory(500_000_000, 700_000_000), pytest.raises(memory.MemoryError) as refusal:
+        memory.check_memory(FakeModel(n_features=20000), FakeBenchmark(identifier='test-ridge', n_stimuli=1000))
+    with caplog.at_level(logging.INFO, logger='brainscore_core.memory'), \
+            patch('brainscore_core.memory.get_host_available_memory', return_value=300_000_000), \
+            _mock_memory(100, 200):
+        memory.check_memory(FakeModel(), FakeBenchmark(n_stimuli=10))
+    estimate = next(r.getMessage() for r in caplog.records if r.getMessage().startswith('Memory estimate'))
+    return str(refusal.value), estimate
+
+
+def test_the_messages_say_when_the_control_group_limits_the_memory(monkeypatch, caplog):
+    refusal, estimate = _refusal_and_estimate(monkeypatch, caplog, (300_000_000, 1_000_000_000, 700_000_000))
+    said = 'The control group of this process limits it: limit 1.0 GB, working set 0.7 GB, room 0.3 GB'
+    assert said in refusal and said in estimate
+
+
+def test_the_messages_are_as_before_with_no_limit(monkeypatch, caplog):
+    refusal, estimate = _refusal_and_estimate(monkeypatch, caplog, None)
+    assert 'Available host RAM: 0.8 GB. This DECLARED-grounded estimate' in refusal or \
+        'Available host RAM: 0.8 GB. This APPROXIMATE estimate' in refusal
+    assert 'control group' not in refusal and 'control group' not in estimate
+    assert 'utilization). ' in estimate

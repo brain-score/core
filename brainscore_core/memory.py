@@ -94,7 +94,13 @@ _CGROUP_ROOT = Path('/sys/fs/cgroup')
 
 
 def _cgroup_available() -> Optional[int]:
-    """The memory the control group of this process may still use, in bytes, or None when no group of the
+    """The memory the control group of this process may still use, in bytes, or None (``_cgroup_limit``)."""
+    group = _cgroup_limit()
+    return None if group is None else group[0]
+
+
+def _cgroup_limit() -> Optional[tuple]:
+    """``(room, limit, working set)`` in bytes of the group level with the least room, or None when no group of the
     process (nor an ancestor) has a limit. cgroup v2 (``0::<path>``: ``memory.max``, ``memory.current``) and v1
     (the ``memory`` controller: ``memory.limit_in_bytes``, ``memory.usage_in_bytes``; a limit at or above the
     host's memory is no limit). The use is the working set: the usage minus the inactive file cache, which the
@@ -124,8 +130,19 @@ def _cgroup_available() -> Optional[int]:
     return min(rooms) if rooms else None
 
 
-def _room(folder: Path, limit_name: str, usage_name: str, inactive_name: str) -> Optional[int]:
-    """Limit minus working set of one group folder, or None (no folder, no limit, unreadable)."""
+def _cgroup_note(available: int) -> str:
+    """A sentence for the memory check's messages when the control group's limit gives ``available``; '' else."""
+    group = _cgroup_limit()
+    if group is None or group[0] > available:
+        return ''
+    room, limit, working = group
+    return (f" The control group of this process limits it: limit {limit / 1e9:.1f} GB, working set "
+            f"{working / 1e9:.1f} GB, room {room / 1e9:.1f} GB (less than the host's free memory).")
+
+
+def _room(folder: Path, limit_name: str, usage_name: str, inactive_name: str) -> Optional[tuple]:
+    """``(limit minus working set, limit, working set)`` of one group folder, or None (no folder, no limit,
+    unreadable)."""
     try:
         limit = (folder / limit_name).read_text().strip()
         usage = int((folder / usage_name).read_text().strip())
@@ -148,7 +165,8 @@ def _room(folder: Path, limit_name: str, usage_name: str, inactive_name: str) ->
                 inactive = int(value)
     except (OSError, ValueError):
         pass
-    return max(0, limit - max(0, usage - inactive))
+    working = max(0, usage - inactive)
+    return max(0, limit - working), limit, working
 
 
 def get_peak_memory() -> int:
@@ -777,6 +795,7 @@ def check_memory(
 
     grounding = "APPROXIMATE" if approximate else "DECLARED-grounded"
     total_system = available + baseline_rss
+    limited = _cgroup_note(available)               # '' on a machine with no limit: the messages as before
     if total_estimated > total_system:
         raise MemoryError(
             f"Estimated peak for '{model.identifier}' on "
@@ -789,7 +808,7 @@ def check_memory(
             f"n_features: {feature_width} [{source}], "
             f"n_presentations: {n_presentations}"
             f"{' [declared]' if cardinality_declared else ' [approx]'}). "
-            f"Available host RAM: {total_system / 1e9:.1f} GB. This {grounding} "
+            f"Available host RAM: {total_system / 1e9:.1f} GB.{limited} This {grounding} "
             f"estimate uses heuristic workspace factors and may over-count — if it "
             f"is a false rejection, set check_mem=False. To lower the extraction peak "
             f"of a session that records several regions, set the environment variable "
@@ -815,7 +834,7 @@ def check_memory(
         f"(held activations: {held_activations / 1e9:.1f} GB; "
         f"metric: {estimated_metric_memory / 1e9:.1f} GB; "
         f"bottleneck: {peak_source}) — {total_system / 1e9:.1f} GB host RAM "
-        f"({utilization:.0%} utilization). {caveat}"
+        f"({utilization:.0%} utilization).{limited} {caveat}"
     )
     if utilization > 0.8:
         warnings.warn(
