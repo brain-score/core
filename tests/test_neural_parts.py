@@ -151,12 +151,39 @@ def test_parts_in_another_order_of_stimuli_are_refused_with_a_plain_index():
         session.collect('neural:cortex')
 
 
-def test_parts_with_a_missing_value_in_a_coordinate_are_joined():
-    extra = {'object': ('presentation', ['car', np.nan])}
+def test_parts_with_a_missing_value_in_an_index_level_are_joined():
+    def part(layer, width, missing):                    # each part made apart, as an extractor makes it
+        return NeuroidAssembly(np.zeros((2, width)), dims=['presentation', 'neuroid'], coords={
+            'stimulus_id': ('presentation', ['a', 'b']), 'object': ('presentation', ['car', missing]),
+            'layer': ('neuroid', [layer] * width)})
     session = Session([], ['neural:cortex'])
-    session.respond(StreamEvent('neural:cortex', _plain(['a', 'b'], 'early', 3, extra), None, {'neuroid_part': 'e'}))
-    session.respond(StreamEvent('neural:cortex', _plain(['a', 'b'], 'late', 2, extra), None, {'neuroid_part': 'l'}))
+    session.respond(StreamEvent('neural:cortex', part('early', 3, np.nan), None, {'neuroid_part': 'early'}))
+    session.respond(StreamEvent('neural:cortex', part('late', 2, float('nan')), None, {'neuroid_part': 'late'}))
     assert session.collect('neural:cortex').sizes['neuroid'] == 5
+
+
+def test_parts_with_other_dimensions_are_refused():
+    session = Session([], ['neural:cortex'])
+    session.respond(StreamEvent('neural:cortex', _plain(['a', 'b'], 'early', 3), None, {'neuroid_part': 'early'}))
+    binned = _plain(['a', 'b'], 'late', 2).expand_dims(time_bin=['70-170'], axis=2)
+    session.respond(StreamEvent('neural:cortex', binned, None, {'neuroid_part': 'late'}))
+    with pytest.raises(ValueError, match='the same dimensions'):
+        session.collect('neural:cortex')
+
+
+def test_the_probe_of_parts_without_a_neuroid_does_not_read_the_last_axis():
+    from brainscore_core.memory import _probe_feature_dim
+
+    class Empty(LayeredSubject):
+        def participate(self, session):
+            def runner(stimuli, *_):
+                ids = list(stimuli['stimulus_id'])
+                return {'neural:cortex': iter([('early', _layer(ids, 'early', 0).expand_dims(
+                    time_bin=['a', 'b', 'c', 'd', 'e'], axis=2))])}
+            drive_neural_session(self, session, channel_runner=runner)
+    width, reason = _probe_feature_dim(Empty(), None, None, recording_target='cortex', probe_stimuli=_stimuli(['a']),
+                                       layers_per_pass=1)
+    assert width is None and 'probe failed' in reason
 
 
 def test_parts_on_other_time_bins_are_refused():

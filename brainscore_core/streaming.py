@@ -712,6 +712,9 @@ def _join_parts(channel: str, events: list) -> Any:
     (first, reference), *others = joined.items()
     shown = _presentations(reference)
     for part, payload in others:
+        if set(payload.dims) != set(reference.dims):
+            raise ValueError(f"{channel}: part {part!r} has the dimensions {payload.dims}, part {first!r} "
+                             f"{reference.dims}; the parts of an answer have the same dimensions.")
         other = _presentations(payload)
         for name in sorted(set(shown) | set(other), key=lambda name: (name == 'presentation', name)):
             if name not in shown or name not in other:
