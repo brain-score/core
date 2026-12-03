@@ -304,7 +304,6 @@ class Session(Source):
         self._answered: set = set()
         self.one_answer_per_trial = False
         self._parted: dict = {}         # channel -> whether its answers carry meta['neuroid_part']
-        self._shown: dict = {}          # (channel, part) -> the presentations answered in that part
         self._observers: list[tuple] = []
         self._rewriters: list[Any] = []
         # In a session without a table: the respond signals of the current episode
@@ -520,8 +519,8 @@ class Session(Source):
                              f"requested: {list(self.outputs)}")
         from . import io_catalog
         check_event(event, io_catalog.OUTPUT, session=self)
-        self._check_part(event)
-        self._check_answered_once(event)
+        parted = self._check_part(event)
+        answered = self._check_answered_once(event)
         request = self._request_for(event)
         try:
             # The source and the observers get the response as the subject sent it.
@@ -529,6 +528,9 @@ class Session(Source):
         except BaseException as error:
             self._notify(2, event, error)
             raise
+        # The checks change the session only for a response the source accepted.
+        self._parted.setdefault(event.channel, parted)
+        self._answered.update(answered)
         kept = event if kept is None else kept
         stored = kept
         if _addressed_behavior(event.channel):
@@ -551,9 +553,11 @@ class Session(Source):
             del self.emitted[0]
             self.dropped += 1
 
-    def _check_part(self, event: StreamEvent) -> None:
+    def _check_part(self, event: StreamEvent) -> bool:
         """Refuse a malformed ``meta['neuroid_part']``: a part that is not a non-empty ``str``, a part on a
-        channel that is not neural, and, on one channel, an answer with a part beside one without."""
+        channel that is not neural, a part that is not an assembly over ``presentation`` and ``neuroid``, and,
+        on one channel, an answer with a part beside one without. Returns whether the answer has a part; the
+        session notes it only after the source accepts the answer."""
         part = (event.meta or {}).get(_PART_KEY)
         if part is not None or _PART_KEY in (event.meta or {}):
             if not isinstance(part, str) or not part:
@@ -561,20 +565,17 @@ class Session(Source):
             if parse_channel(event.channel)[0] != 'neural':
                 raise ValueError(f"meta[{_PART_KEY!r}] is a part of the neuroids of a neural answer; "
                                  f"{event.channel!r} is not a neural channel.")
-        parted = self._parted.setdefault(event.channel, part is not None)
+            if not {'presentation', 'neuroid'} <= set(getattr(event.payload, 'dims', ())):
+                raise ValueError(f"{event.channel}: an answer in parts is an assembly over presentation and "
+                                 f"neuroid; got {type(event.payload).__name__} with dims "
+                                 f"{getattr(event.payload, 'dims', None)}.")
+        parted = self._parted.get(event.channel, part is not None)
         if parted != (part is not None):
             raise ValueError(f"Channel {event.channel!r} has answers with meta[{_PART_KEY!r}] and answers "
                              "without it. Answer a channel in parts or in one event per trial, not both.")
-        if part is not None and 'presentation' in getattr(event.payload, 'dims', ()):
-            # An answer over several rows has no one trial: its presentations must be new for this part.
-            shown = self._shown.setdefault((event.channel, part), set())
-            rows = set(event.payload['presentation'].values)
-            if shown & rows:
-                raise ValueError(f"Channel {event.channel!r} was answered twice in part {part!r} for "
-                                 f"presentation {next(iter(shown & rows))!r}. Answer each part once.")
-            shown |= rows
+        return part is not None
 
-    def _check_answered_once(self, event: StreamEvent) -> None:
+    def _check_answered_once(self, event: StreamEvent) -> list:
         """Refuse a second answer for one trial on one channel (one part of the trial, when the answer
         names its ``meta['neuroid_part']``).
 
@@ -588,11 +589,16 @@ class Session(Source):
         has read every event it is a delayed answer and belongs to the first
         trial not yet answered on that channel, so delayed answers must come in
         row order. A session read by a batch driver (no events read) is not checked.
+        An answer in parts over several rows, given after every event was read,
+        answers as many trials: the first ones of its part not yet answered.
+        Returns the ``(trial, answer)`` pairs; the session notes them only after the
+        source accepts the answer.
         """
         if not (self.one_answer_per_trial and self._trial):
-            return
+            return []
         trial = self._trial
         answer = (event.channel, (event.meta or {}).get(_PART_KEY))
+        rows = event.payload.sizes['presentation'] if answer[1] is not None else 1
         if event.meta and 'stimulus_index' in event.meta:
             # The label can repeat across rows: prefer the open trial, then
             # the first trial with this label not yet answered on the channel.
@@ -602,13 +608,21 @@ class Session(Source):
                 trial = (self._trial if self._trial in free else
                          free[0] if free else known[-1])
         elif self._read_all:
-            trial = next((t for t in range(1, self._trial + 1)
-                          if (t, answer) not in self._answered), trial)
+            free = [t for t in range(1, self._trial + 1) if (t, answer) not in self._answered]
+            if rows > 1:
+                if len(free) < rows:
+                    raise ValueError(f"Channel {event.channel!r} was answered twice in part {answer[1]!r}: "
+                                     f"{rows} rows, {len(free)} trials not yet answered in that part. "
+                                     "Answer each requested channel once per trial (once per part).")
+                return [(t, answer) for t in free[:rows]]
+            trial = free[0] if free else trial
         if (trial, answer) in self._answered:
-            part = '' if answer[1] is None else f" in part {answer[1]!r}"
-            raise ValueError(f"Channel {event.channel!r} was answered twice for trial {trial}{part}. "
-                             "Answer each requested channel once per trial (once per part).")
-        self._answered.add((trial, answer))
+            if answer[1] is None:
+                raise ValueError(f"Channel {event.channel!r} was answered twice for trial {trial}. "
+                                 "Answer each requested channel once per trial.")
+            raise ValueError(f"Channel {event.channel!r} was answered twice for trial {trial} in part "
+                             f"{answer[1]!r}. Answer each requested channel once per trial (once per part).")
+        return [(trial, answer)]
 
     def _trials_named(self, label: Any) -> list:
         """The trial numbers whose row has this label, in order."""
@@ -691,23 +705,39 @@ def _join_parts(channel: str, events: list) -> Any:
     import xarray as xr
     by_part: dict = {}
     for event in events:
-        if 'presentation' not in getattr(event.payload, 'dims', ()):
-            raise ValueError(f"{channel}: an answer in parts is an assembly over presentation and neuroid; "
-                             f"got {type(event.payload).__name__}.")
         by_part.setdefault(event.meta[_PART_KEY], []).append(event.payload)
-    joined = {part: payloads[0] if len(payloads) == 1 else xr.concat(payloads, dim='presentation')
+    # join='exact': the events of a part, and then the parts, must have equal coordinates on every other axis.
+    joined = {part: payloads[0] if len(payloads) == 1 else xr.concat(payloads, dim='presentation', join='exact')
               for part, payloads in by_part.items()}
     (first, reference), *others = joined.items()
-    shown = list(reference['presentation'].values)       # every presentation coordinate
+    shown = _presentations(reference)
     for part, payload in others:
-        other = list(payload['presentation'].values)
-        if other != shown:
-            at = next((i for i, (a, b) in enumerate(zip(shown, other)) if a != b), min(len(shown), len(other)))
-            named = shown[at] if at < len(shown) else other[at]
-            raise ValueError(f"{channel}: part {part!r} does not answer the presentations of part {first!r}: "
-                             f"they differ first at presentation {at} ({named!r}); "
-                             f"{len(shown)} and {len(other)} presentations.")
-    return xr.concat(list(joined.values()), dim='neuroid') if others else reference
+        other = _presentations(payload)
+        for name in sorted(set(shown) | set(other), key=lambda name: (name == 'presentation', name)):
+            if name not in shown or name not in other:
+                raise ValueError(f"{channel}: part {part!r} and part {first!r} differ in the presentation "
+                                 f"coordinate {name!r}: only one of them has it.")
+            a, b = shown[name], other[name]
+            if not a.equals(b):
+                at = next((i for i in range(min(len(a), len(b))) if not a[i:i + 1].equals(b[i:i + 1])),
+                          min(len(a), len(b)))
+                raise ValueError(f"{channel}: part {part!r} does not answer the presentations of part "
+                                 f"{first!r}: {name!r} differs first at presentation {at} "
+                                 f"({(a[at] if at < len(a) else b[at])!r}); "
+                                 f"{len(a)} and {len(b)} presentations.")
+    return xr.concat(list(joined.values()), dim='neuroid', join='exact') if others else reference
+
+
+def _presentations(payload) -> dict:
+    """Every coordinate on ``presentation`` (the index, its levels and the other coordinates) as a
+    ``pandas.Index``, so that missing values compare equal."""
+    import pandas as pd
+    index = payload.indexes['presentation'] if 'presentation' in payload.indexes else None
+    names = {name: pd.Index(payload[name].values) for name, coordinate in payload.coords.items()
+             if coordinate.dims == ('presentation',)}
+    if isinstance(index, pd.MultiIndex):
+        names.update({level: index.get_level_values(level) for level in index.names})
+    return names
 
 
 def _addressed_behavior(channel: str) -> bool:

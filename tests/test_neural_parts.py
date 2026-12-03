@@ -115,7 +115,7 @@ def test_parts_with_other_presentations_are_refused_by_collect():
     session = Session([], ['neural:cortex'])
     session.respond(StreamEvent('neural:cortex', _layer(['a', 'b'], 'early', 3), None, {'neuroid_part': 'early'}))
     session.respond(StreamEvent('neural:cortex', _layer(['a', 'c'], 'late', 2), None, {'neuroid_part': 'late'}))
-    with pytest.raises(ValueError, match="differ first at presentation 1 \\(\\('b', 'b.png'\\)\\)"):
+    with pytest.raises(ValueError, match="'shown' differs first at presentation 1 \\('b.png'\\)"):
         session.collect('neural:cortex')
 
 
@@ -133,3 +133,113 @@ def test_the_record_states_the_setting_and_the_part_count():
 def test_the_memory_probe_takes_the_largest_part():
     largest = _largest_part(LayeredSubject(), _stimuli(['a']), 'neural:cortex', None, 1)
     assert largest.sizes['neuroid'] == 3
+
+
+# Repairs of the outside review of stage 1 (F1, F2, F3, F7, F9, F12, F13).
+
+def _plain(ids, layer, width, extra=None):
+    """An answer as a caching extractor gives it: the presentation index reset, stimulus_id a coordinate."""
+    assembly = _layer(ids, layer, width).reset_index('presentation')
+    return assembly.assign_coords(**(extra or {}))
+
+
+def test_parts_in_another_order_of_stimuli_are_refused_with_a_plain_index():
+    session = Session([], ['neural:cortex'])
+    session.respond(StreamEvent('neural:cortex', _plain(['a', 'b'], 'early', 3), None, {'neuroid_part': 'early'}))
+    session.respond(StreamEvent('neural:cortex', _plain(['b', 'a'], 'late', 2), None, {'neuroid_part': 'late'}))
+    with pytest.raises(ValueError, match="differs first at presentation 0"):
+        session.collect('neural:cortex')
+
+
+def test_parts_with_a_missing_value_in_a_coordinate_are_joined():
+    extra = {'object': ('presentation', ['car', np.nan])}
+    session = Session([], ['neural:cortex'])
+    session.respond(StreamEvent('neural:cortex', _plain(['a', 'b'], 'early', 3, extra), None, {'neuroid_part': 'e'}))
+    session.respond(StreamEvent('neural:cortex', _plain(['a', 'b'], 'late', 2, extra), None, {'neuroid_part': 'l'}))
+    assert session.collect('neural:cortex').sizes['neuroid'] == 5
+
+
+def test_parts_on_other_time_bins_are_refused():
+    def binned(layer, bins):
+        return _plain(['a', 'b'], layer, 3).expand_dims(time_bin=[bins], axis=2)
+    session = Session([], ['neural:cortex'])
+    session.respond(StreamEvent('neural:cortex', binned('early', '70-170'), None, {'neuroid_part': 'early'}))
+    session.respond(StreamEvent('neural:cortex', binned('late', '170-270'), None, {'neuroid_part': 'late'}))
+    with pytest.raises(ValueError):
+        session.collect('neural:cortex')
+
+
+@pytest.mark.parametrize('payload', [np.zeros(3), np.zeros((2, 3))])
+def test_a_part_that_is_not_an_assembly_over_presentation_and_neuroid_is_refused(payload):
+    with pytest.raises(ValueError, match='assembly over presentation and neuroid'):
+        Session([], ['neural:cortex']).respond(StreamEvent('neural:cortex', payload, None, {'neuroid_part': 'a'}))
+
+
+def test_parts_one_row_at_a_time_and_a_repeated_stimulus_are_accepted():
+    session = stimulus_session(_stimuli(['a', 'b', 'a']), ['neural:cortex'], layers_per_pass=1)
+    while (event := session.next_input()) is not None:
+        if event.channel != 'vision:image':
+            continue
+        for layer, width in LAYERS.items():
+            session.respond(StreamEvent('neural:cortex', _plain([event.meta['stimulus_id']], layer, width), None,
+                                        {'neuroid_part': layer, 'stimulus_index': event.meta['stimulus_index']}))
+    assert session.collect('neural:cortex').sizes == {'presentation': 3, 'neuroid': 5}
+
+
+def test_a_second_answer_over_rows_that_are_not_in_the_table_is_refused():
+    session = _session_read()
+    session.respond(StreamEvent('neural:cortex', _layer(['a', 'b', 'c'], 'early', 3), None, {'neuroid_part': 'early'}))
+    with pytest.raises(ValueError, match="answered twice in part 'early'"):
+        session.respond(StreamEvent('neural:cortex', _layer(['d', 'e'], 'early', 3), None, {'neuroid_part': 'early'}))
+
+
+def test_an_answer_the_source_refuses_changes_no_state_of_the_session():
+    from brainscore_core.streaming import FixedSource
+
+    class Refusing(FixedSource):
+        refuse = True
+
+        def respond(self, event):
+            if self.refuse:
+                self.refuse = False
+                raise RuntimeError('the source refuses this response')
+
+    session = Session(Refusing([]), ['neural:cortex'])
+    payload = _layer(['a', 'b', 'c'], 'early', 3)
+    with pytest.raises(RuntimeError):
+        session.respond(StreamEvent('neural:cortex', payload, None, {'neuroid_part': 'early'}))
+    session.respond(StreamEvent('neural:cortex', _layer(['a', 'b', 'c'], 'whole', 5), None, {}))   # not mixed
+    assert session.emitted[0].meta == {}
+
+
+def test_a_refused_answer_does_not_count_as_the_answer_of_its_trial():
+    from brainscore_core.streaming import FixedSource
+    session = stimulus_session(_stimuli(['a']), ['neural:cortex'])
+    events = list(iter(session.source.next_input, None))
+
+    class Refusing(FixedSource):
+        refuse = True
+
+        def respond(self, event):
+            if self.refuse:
+                self.refuse = False
+                raise RuntimeError('refused')
+
+    session = Session(Refusing(events), ['neural:cortex'], stimuli=_stimuli(['a']))
+    session.one_answer_per_trial = True
+    while session.next_input() is not None:
+        pass
+    with pytest.raises(RuntimeError):
+        session.respond(StreamEvent('neural:cortex', _layer(['a'], 'early', 3), None, {}))
+    session.respond(StreamEvent('neural:cortex', _layer(['a'], 'early', 3), None, {}))    # the trial is still open
+
+
+def test_the_text_of_a_second_answer_without_parts_is_unchanged():
+    session = stimulus_session(_stimuli(['a']), ['neural:cortex'])
+    while session.next_input() is not None:
+        pass
+    session.respond(StreamEvent('neural:cortex', _layer(['a'], 'early', 3), None, {}))
+    with pytest.raises(ValueError) as refusal:
+        session.respond(StreamEvent('neural:cortex', _layer(['a'], 'early', 3), None, {}))
+    assert str(refusal.value) == ("Channel 'neural:cortex' was answered twice for trial 1. "
+                                  "Answer each requested channel once per trial.")
