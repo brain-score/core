@@ -132,6 +132,9 @@ def _with_trial_memory(events: Iterable[Any], memory: str = 'none') -> Iterator[
 # are control events, and ``reward`` is an input channel of its own.
 STREAM_NAME_KEY = 'camera'
 
+# A neural answer in parts names its part here (``Session(..., layers_per_pass=...)``).
+_PART_KEY = 'neuroid_part'
+
 
 class NamedStreams(dict):
     """Marks a row payload as several named streams on one channel."""
@@ -252,11 +255,11 @@ class Session(Source):
     terminal step. Runners must not accept an incomplete session as a measurement.
     """
     context_fields = ('outputs', 'stimuli', 'task',
-                      'time_bins', 'streaming', 'settings')
+                      'time_bins', 'layers_per_pass', 'streaming', 'settings')
 
     def __init__(self, source: Any, outputs: Optional[Iterable[str]] = None,
                  task: Any = None, *, stimuli: Any = None, time_bins: Any = None,
-                 settings: Any = None) -> None:
+                 layers_per_pass: Optional[int] = None, settings: Any = None) -> None:
         self.source = source if isinstance(source, Source) else FixedSource(source)
         self.outputs: Optional[tuple[str, ...]] = None
         if outputs is not None:
@@ -277,6 +280,13 @@ class Session(Source):
         # a subject then reads each batch, not the table, to decide how it answers.
         self.presents_table = False
         self.time_bins = time_bins
+        # A measurement setting, as time_bins: answer a neural channel in parts of at most this many
+        # layers (meta['neuroid_part']), so that a caller that reads the parts as they come holds one
+        # part at a time. None (the default): one answer. A subject may answer in one event anyway.
+        if layers_per_pass is not None and (isinstance(layers_per_pass, bool)
+                                            or not isinstance(layers_per_pass, int) or layers_per_pass < 1):
+            raise ValueError(f'layers_per_pass must be a positive int or None; got {layers_per_pass!r}.')
+        self.layers_per_pass = layers_per_pass
         # Per-measurement settings a legacy facade attaches (trial count, variance
         # request, recording type, legacy text). None when the session has none.
         self.settings = settings
@@ -293,6 +303,8 @@ class Session(Source):
         self._read_all = False
         self._answered: set = set()
         self.one_answer_per_trial = False
+        self._parted: dict = {}         # channel -> whether its answers carry meta['neuroid_part']
+        self._shown: dict = {}          # (channel, part) -> the presentations answered in that part
         self._observers: list[tuple] = []
         self._rewriters: list[Any] = []
         # In a session without a table: the respond signals of the current episode
@@ -508,6 +520,7 @@ class Session(Source):
                              f"requested: {list(self.outputs)}")
         from . import io_catalog
         check_event(event, io_catalog.OUTPUT, session=self)
+        self._check_part(event)
         self._check_answered_once(event)
         request = self._request_for(event)
         try:
@@ -538,8 +551,32 @@ class Session(Source):
             del self.emitted[0]
             self.dropped += 1
 
+    def _check_part(self, event: StreamEvent) -> None:
+        """Refuse a malformed ``meta['neuroid_part']``: a part that is not a non-empty ``str``, a part on a
+        channel that is not neural, and, on one channel, an answer with a part beside one without."""
+        part = (event.meta or {}).get(_PART_KEY)
+        if part is not None or _PART_KEY in (event.meta or {}):
+            if not isinstance(part, str) or not part:
+                raise ValueError(f"meta[{_PART_KEY!r}] must be a non-empty str; got {part!r}.")
+            if parse_channel(event.channel)[0] != 'neural':
+                raise ValueError(f"meta[{_PART_KEY!r}] is a part of the neuroids of a neural answer; "
+                                 f"{event.channel!r} is not a neural channel.")
+        parted = self._parted.setdefault(event.channel, part is not None)
+        if parted != (part is not None):
+            raise ValueError(f"Channel {event.channel!r} has answers with meta[{_PART_KEY!r}] and answers "
+                             "without it. Answer a channel in parts or in one event per trial, not both.")
+        if part is not None and 'presentation' in getattr(event.payload, 'dims', ()):
+            # An answer over several rows has no one trial: its presentations must be new for this part.
+            shown = self._shown.setdefault((event.channel, part), set())
+            rows = set(event.payload['presentation'].values)
+            if shown & rows:
+                raise ValueError(f"Channel {event.channel!r} was answered twice in part {part!r} for "
+                                 f"presentation {next(iter(shown & rows))!r}. Answer each part once.")
+            shown |= rows
+
     def _check_answered_once(self, event: StreamEvent) -> None:
-        """Refuse a second answer for one trial on one channel.
+        """Refuse a second answer for one trial on one channel (one part of the trial, when the answer
+        names its ``meta['neuroid_part']``).
 
         Only a stimulus session with ``trial_memory='none'`` marks its trials, so
         only it sets ``one_answer_per_trial``. An answer belongs to the trial
@@ -555,21 +592,23 @@ class Session(Source):
         if not (self.one_answer_per_trial and self._trial):
             return
         trial = self._trial
+        answer = (event.channel, (event.meta or {}).get(_PART_KEY))
         if event.meta and 'stimulus_index' in event.meta:
             # The label can repeat across rows: prefer the open trial, then
             # the first trial with this label not yet answered on the channel.
             known = self._trials_named(event.meta['stimulus_index'])
-            free = [t for t in known if (t, event.channel) not in self._answered]
+            free = [t for t in known if (t, answer) not in self._answered]
             if known:
                 trial = (self._trial if self._trial in free else
                          free[0] if free else known[-1])
         elif self._read_all:
             trial = next((t for t in range(1, self._trial + 1)
-                          if (t, event.channel) not in self._answered), trial)
-        if (trial, event.channel) in self._answered:
-            raise ValueError(f"Channel {event.channel!r} was answered twice for trial {trial}. "
-                             "Answer each requested channel once per trial.")
-        self._answered.add((trial, event.channel))
+                          if (t, answer) not in self._answered), trial)
+        if (trial, answer) in self._answered:
+            part = '' if answer[1] is None else f" in part {answer[1]!r}"
+            raise ValueError(f"Channel {event.channel!r} was answered twice for trial {trial}{part}. "
+                             "Answer each requested channel once per trial (once per part).")
+        self._answered.add((trial, answer))
 
     def _trials_named(self, label: Any) -> list:
         """The trial numbers whose row has this label, in order."""
@@ -620,6 +659,8 @@ class Session(Source):
         if not events:
             raise ValueError(f'No emitted events for channel {channel!r}.')
         family, _ = parse_channel(channel)
+        if self._parted.get(channel):
+            return _join_parts(channel, events)
         if family in ('neural', 'behavior'):
             from brainscore_core._sessions.payloads import _collect_behavior_events, _collect_neural_events
             if all('presentation' in getattr(event.payload, 'dims', ()) for event in events):
@@ -638,6 +679,35 @@ class Session(Source):
             event = events[0]
             return event.payload if event.payload is not None else event.meta.get('handle_id')
         return events
+
+
+def _join_parts(channel: str, events: list) -> Any:
+    """The answers of a channel given in parts (``meta['neuroid_part']``), as one assembly.
+
+    The events of each part are joined along ``presentation`` in arrival order; the parts, in the order of
+    their first arrival, are joined along ``neuroid``. Every part must answer the same presentations in the
+    same order, or this raises and names the first presentation that differs.
+    """
+    import xarray as xr
+    by_part: dict = {}
+    for event in events:
+        if 'presentation' not in getattr(event.payload, 'dims', ()):
+            raise ValueError(f"{channel}: an answer in parts is an assembly over presentation and neuroid; "
+                             f"got {type(event.payload).__name__}.")
+        by_part.setdefault(event.meta[_PART_KEY], []).append(event.payload)
+    joined = {part: payloads[0] if len(payloads) == 1 else xr.concat(payloads, dim='presentation')
+              for part, payloads in by_part.items()}
+    (first, reference), *others = joined.items()
+    shown = list(reference['presentation'].values)       # every presentation coordinate
+    for part, payload in others:
+        other = list(payload['presentation'].values)
+        if other != shown:
+            at = next((i for i, (a, b) in enumerate(zip(shown, other)) if a != b), min(len(shown), len(other)))
+            named = shown[at] if at < len(shown) else other[at]
+            raise ValueError(f"{channel}: part {part!r} does not answer the presentations of part {first!r}: "
+                             f"they differ first at presentation {at} ({named!r}); "
+                             f"{len(shown)} and {len(other)} presentations.")
+    return xr.concat(list(joined.values()), dim='neuroid') if others else reference
 
 
 def _addressed_behavior(channel: str) -> bool:

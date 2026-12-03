@@ -1,6 +1,7 @@
 """Run typed subjects through the public session contract."""
 
 from __future__ import annotations
+from collections.abc import Iterator
 from typing import Any, Callable, List, Optional, Sequence, Tuple, Union
 import numpy as np
 from ..contract import TaskContext
@@ -48,6 +49,9 @@ def drive_neural_session(
     returns ``{channel: payload}``. A subject that records regions with
     separate extractors supplies one, so each channel keeps the payload it
     would have alone. Without it, all regions are recorded in one call.
+    A payload that is an iterator gives the channel's answer in parts
+    (``session.layers_per_pass``): each item is ``(part, assembly)`` and is
+    answered as it comes, with ``meta['neuroid_part'] = part``.
     """
     refuse_variance(subject, session)
     channel_regions = _neural_channel_regions(session, "neural participate")
@@ -69,12 +73,14 @@ def drive_neural_session(
             output = subject.process(stimuli)
         outputs = demultiplex_neural_output(output, channel_regions)
     for channel, region, channel_output in outputs:
-        session.respond(StreamEvent(
-            channel=channel,
-            payload=channel_output,
-            t_ms=None,   # one answer for the whole table has no time (rule 4.2)
-            meta={"driver": driver, "record": region},
-        ))
+        meta = {"driver": driver, "record": region}
+        # one answer for the whole table has no time (rule 4.2)
+        if isinstance(channel_output, Iterator):
+            for part, payload in channel_output:
+                session.respond(StreamEvent(channel, payload, None, {**meta, "neuroid_part": part}))
+                del payload         # not held while the next part is recorded
+        else:
+            session.respond(StreamEvent(channel, channel_output, None, meta))
 
 
 def _neural_channel_regions(session, driver: str) -> List[Tuple[str, str]]:

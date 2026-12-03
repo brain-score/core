@@ -16,6 +16,9 @@ the regions-per-pass plan a subject says it used (``note_session(session,
 regions_per_pass)``). Core does not read the plan itself: only the subject that
 owns it knows whether it honors it, so a subject that passes none is stamped
 None. Either can change the last digits of a score, never its value otherwise.
+A session that asks a neural answer in parts (``layers_per_pass``) is noted with
+that setting and the count of parts of each neural answer it got (one for a
+subject that answers in one event); a run with no such session states neither.
 
 The same note carries the provenance of a session (rule 6.3), once per session:
 ``note_session(session, provenance=entry)``, where the subject that owns its
@@ -72,6 +75,8 @@ class _Facts:
         self.records: Dict[str, dict] = {}       # one per distinct record, keyed by its JSON
         self.deliveries: Set[str] = set()
         self.region_plans: Set[str] = set()
+        self.layer_plans: Set[int] = set()       # the layers_per_pass of the sessions that asked parts
+        self.parts: Dict[tuple, Set[Optional[str]]] = {}   # (session key, channel) -> its parts
         self.provenance: Dict[str, dict] = {}    # one per distinct session entry, keyed by its JSON
         self.store_states: Set[str] = set()
         self.sessions: Dict[int, Optional[str]] = {}   # session key -> the subject that took part, if named
@@ -82,6 +87,9 @@ class _Facts:
         self.records.update(other.records)
         self.deliveries |= other.deliveries
         self.region_plans |= other.region_plans
+        self.layer_plans |= other.layer_plans
+        for key, parts in other.parts.items():
+            self.parts.setdefault(key, set()).update(parts)
         self.provenance.update(other.provenance)
         self.store_states |= other.store_states
         for key, named in other.sessions.items():
@@ -298,6 +306,8 @@ def note_session(session, regions_per_pass: Optional[str] = None,
     record._facts.store_states.add(_store_state())
     if regions_per_pass is not None:
         record._facts.region_plans.add(regions_per_pass)
+    if getattr(session, 'layers_per_pass', None) is not None:
+        record._facts.layer_plans.add(session.layers_per_pass)
     key = _session_key(session)
     named = subject if subject is not None else (provenance or {}).get('subject')
     if named is not None or key not in record._facts.sessions:
@@ -328,14 +338,20 @@ def execution_attrs(record: MeasureRecord) -> dict:
 
     Each value is one string, or a sorted tuple when the sessions differed.
     ``delivery`` is None when no session answered; ``regions_per_pass`` is None
-    when no subject said which plan it used.
+    when no subject said which plan it used. A run with a session that asked parts
+    also has ``layers_per_pass`` and ``neuroid_parts`` (the count of parts of each
+    neural answer of those sessions), each one value or a sorted tuple.
     """
     def one(values, default):
         values = sorted(values)
         return default if not values else values[0] if len(values) == 1 else tuple(values)
     facts = record._all_facts()
-    return {'delivery': one(facts.deliveries, None),
-            'regions_per_pass': one(facts.region_plans, None)}
+    attrs = {'delivery': one(facts.deliveries, None),
+             'regions_per_pass': one(facts.region_plans, None)}
+    if facts.layer_plans:
+        attrs.update(layers_per_pass=one(facts.layer_plans, None),
+                     neuroid_parts=one({len(parts) for parts in facts.parts.values()}, None))
+    return attrs
 
 
 NOT_STATED = 'not stated'
@@ -382,6 +398,10 @@ def note_response(event, request=None, session=None) -> None:
         record._facts.answered.add(_session_key(session))
         note_session(session)
     channel = getattr(event, 'channel', None)
+    if (record is not None and getattr(session, 'layers_per_pass', None) is not None
+            and str(channel).startswith('neural:')):
+        record._facts.parts.setdefault((_session_key(session), channel), set()).add(
+            (event.meta or {}).get('neuroid_part'))
     if is_behavior_channel(channel):
         _note_record(event.payload)
     elif channel == 'perturbation':
