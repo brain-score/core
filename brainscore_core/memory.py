@@ -497,6 +497,8 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
             last_error = e
             continue
         shape = getattr(result, 'shape', None)
+        if layers_per_pass is not None and result is not None and _neuroid_size(result) > 0:
+            return _neuroid_size(result), region           # the parts: the neuroids, not the last axis
         if shape is not None and len(shape) >= 2 and int(shape[-1]) > 0:
             return int(shape[-1]), region
         last_error = (f"probe returned shape {shape!r} "
@@ -519,12 +521,21 @@ def _largest_part(model, stimuli, channel, time_bins, layers_per_pass):
     largest = {}
 
     def keep(event):
-        size = getattr(event.payload, 'sizes', {}).get('neuroid', 0)
+        size = _neuroid_size(event.payload)
         if size > largest.get('size', -1):
             largest.update(size=size, payload=event.payload)
     with session.observe(on_output=keep):
         model.participate(session)
     return largest.get('payload')
+
+
+def _neuroid_size(payload) -> int:
+    """The count of neuroids of a neural answer: its ``neuroid`` axis, else the last axis of a raw array."""
+    sizes = getattr(payload, 'sizes', None)
+    if sizes is not None and 'neuroid' in sizes:
+        return int(sizes['neuroid'])
+    shape = getattr(payload, 'shape', ())
+    return int(shape[-1]) if len(shape) else 0
 
 
 def _resolve_feature_dim(model, benchmark, feature_dim, stimulus_set):

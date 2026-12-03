@@ -243,3 +243,19 @@ def test_the_text_of_a_second_answer_without_parts_is_unchanged():
         session.respond(StreamEvent('neural:cortex', _layer(['a'], 'early', 3), None, {}))
     assert str(refusal.value) == ("Channel 'neural:cortex' was answered twice for trial 1. "
                                   "Answer each requested channel once per trial.")
+
+
+def test_the_probe_reads_the_neuroids_of_a_part_with_time_bins():
+    import xarray as xr
+    from brainscore_core.memory import _probe_feature_dim
+
+    class Binned(LayeredSubject):
+        def participate(self, session):
+            def runner(stimuli, *_):
+                ids = list(stimuli['stimulus_id'])
+                return {'neural:cortex': iter([(n, _layer(ids, n, w).expand_dims(time_bin=['70-170'], axis=2))
+                                               for n, w in LAYERS.items()])}
+            drive_neural_session(self, session, channel_runner=runner)
+    width, _ = _probe_feature_dim(Binned(), None, None, recording_target='cortex', probe_stimuli=_stimuli(['a']),
+                                  layers_per_pass=1)
+    assert width == 3
