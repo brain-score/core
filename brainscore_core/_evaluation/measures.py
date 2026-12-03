@@ -17,8 +17,9 @@ regions_per_pass)``). Core does not read the plan itself: only the subject that
 owns it knows whether it honors it, so a subject that passes none is stamped
 None. Either can change the last digits of a score, never its value otherwise.
 A session that asks a neural answer in parts (``layers_per_pass``) is noted with
-that setting and the count of parts of each neural answer it got (one for a
-subject that answers in one event); a run with no such session states neither.
+that setting; a session that asks parts or gets an answer in parts is noted with
+the count of parts of each of its neural answers (one for a subject that answers
+in one event). A run with neither states neither.
 
 The same note carries the provenance of a session (rule 6.3), once per session:
 ``note_session(session, provenance=entry)``, where the subject that owns its
@@ -339,8 +340,9 @@ def execution_attrs(record: MeasureRecord) -> dict:
     Each value is one string, or a sorted tuple when the sessions differed.
     ``delivery`` is None when no session answered; ``regions_per_pass`` is None
     when no subject said which plan it used. A run with a session that asked parts
-    also has ``layers_per_pass`` and ``neuroid_parts`` (the count of parts of each
-    neural answer of those sessions), each one value or a sorted tuple.
+    also has ``layers_per_pass``; a run with a neural answer of such a session, or
+    with an answer in parts, has ``neuroid_parts`` (the count of parts of each such
+    neural answer). Each is one value or a sorted tuple.
     """
     def one(values, default):
         values = sorted(values)
@@ -349,9 +351,18 @@ def execution_attrs(record: MeasureRecord) -> dict:
     attrs = {'delivery': one(facts.deliveries, None),
              'regions_per_pass': one(facts.region_plans, None)}
     if facts.layer_plans:
-        attrs.update(layers_per_pass=one(facts.layer_plans, None),
-                     neuroid_parts=one({len(parts) for parts in facts.parts.values()}, None))
+        attrs['layers_per_pass'] = one(facts.layer_plans, None)
+    if facts.parts:
+        attrs['neuroid_parts'] = one({len(parts) for parts in facts.parts.values()}, None)
     return attrs
+
+
+def _is_neural(channel) -> bool:
+    from ..streaming import parse_channel
+    try:
+        return parse_channel(channel)[0] == 'neural'
+    except (TypeError, ValueError):
+        return False
 
 
 NOT_STATED = 'not stated'
@@ -398,10 +409,10 @@ def note_response(event, request=None, session=None) -> None:
         record._facts.answered.add(_session_key(session))
         note_session(session)
     channel = getattr(event, 'channel', None)
-    if (record is not None and getattr(session, 'layers_per_pass', None) is not None
-            and str(channel).startswith('neural:')):
-        record._facts.parts.setdefault((_session_key(session), channel), set()).add(
-            (event.meta or {}).get('neuroid_part'))
+    part = (getattr(event, 'meta', None) or {}).get('neuroid_part')
+    if (record is not None and (part is not None or getattr(session, 'layers_per_pass', None) is not None)
+            and _is_neural(channel)):
+        record._facts.parts.setdefault((_session_key(session), channel), set()).add(part)
     if is_behavior_channel(channel):
         _note_record(event.payload)
     elif channel == 'perturbation':

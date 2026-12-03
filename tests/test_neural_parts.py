@@ -259,3 +259,16 @@ def test_the_probe_reads_the_neuroids_of_a_part_with_time_bins():
     width, _ = _probe_feature_dim(Binned(), None, None, recording_target='cortex', probe_stimuli=_stimuli(['a']),
                                   layers_per_pass=1)
     assert width == 3
+
+
+def test_parts_without_the_setting_are_recorded_and_no_part_count_without_a_neural_answer():
+    with measures.record_measures() as record:
+        session = Session([], ['neural:cortex'])
+        session.respond(StreamEvent('neural:cortex', _layer(['a'], 'early', 3), None, {'neuroid_part': 'early'}))
+        session.respond(StreamEvent('neural:cortex', _layer(['a'], 'late', 2), None, {'neuroid_part': 'late'}))
+    assert measures.execution_attrs(record)['neuroid_parts'] == 2
+    with measures.record_measures() as record:
+        session = Session([], ['behavior'], layers_per_pass=1)
+        session.respond(StreamEvent('behavior', 'cat', None, {}))
+    attrs = measures.execution_attrs(record)
+    assert attrs['layers_per_pass'] == 1 and 'neuroid_parts' not in attrs
