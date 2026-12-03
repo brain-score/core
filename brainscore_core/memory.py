@@ -525,7 +525,7 @@ def _isolate_probe_identifier(probe_stimuli, stimulus_set):
 
 
 def _probe_feature_dim(model, benchmark, stimulus_set,
-                       recording_target=None, probe_stimuli=None, layers_per_pass=None):
+                       recording_target=None, probe_stimuli=None, layers_per_pass=None, found=None):
     """Discover the recording-layer feature width from ONE stimulus.
 
     Feature width is stimulus-invariant (the layer's channel count), so one
@@ -539,6 +539,9 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
 
     With ``layers_per_pass`` the probe asks the answer in parts, as the run does, keeps
     no part (a source that keeps no history) and returns the width of the largest part.
+
+    ``found`` (a dict, optional) receives ``itemsize``: the bytes of one value of the probed response
+    (4 for float32, 2 for a half-precision model).
 
     Returns (n_features, region_used), or (None, reason) when no region yields a
     readable width: the check then makes no estimate, says so in one warning line
@@ -583,6 +586,9 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
             last_error = e
             continue
         shape = getattr(result, 'shape', None)
+        if found is not None and getattr(getattr(result, 'dtype', None), 'kind', '') in 'fiuc' \
+                and getattr(result, 'dtype', None) is not None:
+            found['itemsize'] = int(result.dtype.itemsize)
         if layers_per_pass is not None:                    # the parts: the neuroids, not the last axis
             if result is not None and _neuroid_size(result) > 0:
                 return _neuroid_size(result), region
@@ -625,7 +631,7 @@ def _neuroid_size(payload) -> int:
     return int(shape[-1]) if len(shape) else 0
 
 
-def _resolve_feature_dim(model, benchmark, feature_dim, stimulus_set):
+def _resolve_feature_dim(model, benchmark, feature_dim, stimulus_set, found=None):
     """Resolve the model's per-stimulus feature width, preferring a declaration
     over a probe. Returns (n_features, source); n_features is None if unresolved."""
     if feature_dim is not None:
@@ -635,7 +641,7 @@ def _resolve_feature_dim(model, benchmark, feature_dim, stimulus_set):
         if declared is not None:  # is-not-None, so a declared 0 errors (not skipped)
             name = f'{type(obj).__name__}.{attr}'
             return _validate_positive_int(declared, name), name
-    dim, detail = _probe_feature_dim(model, benchmark, stimulus_set)
+    dim, detail = _probe_feature_dim(model, benchmark, stimulus_set, found=found)
     return (dim, 'single-stimulus probe') if dim is not None else (None, detail)
 
 
@@ -706,11 +712,7 @@ def check_memory(
     :param feature_dim: optional explicit raw feature width (positive int). Fills
         the raw width whether or not a plan is declared — it does NOT disable a plan.
     """
-    # Host RAM, not VRAM: the plan models host-side arrays (see get_host_available_memory).
-    available = get_host_available_memory()
-
-    import psutil
-    baseline_rss = psutil.Process().memory_info().rss
+    probed = {}                                     # the item size of the probed response, when probed
 
     # Resolve the plan first (so an invalid declaration is rejected, and a complete
     # plan needs no stimulus set). A supplied feature_dim FILLS the raw width; it
@@ -739,12 +741,22 @@ def check_memory(
             feature_width, detail = _probe_feature_dim(
                 model, benchmark, stim_fallback,
                 recording_target=plan.recording_target,
-                probe_stimuli=probe_input, layers_per_pass=plan.layers_per_pass)
+                probe_stimuli=probe_input, layers_per_pass=plan.layers_per_pass, found=probed)
             if feature_width is None:
                 return f'not run: {detail}'  # probe failed; _probe_feature_dim already warned
+        # The copy the benchmark makes of its largest part (a float64 layer in a band of products): the width
+        # of that part is the probed width when the plan asks parts, else a probe of one layer at a time.
+        part_width = None
+        if plan.part_copy_bytes is not None:
+            part_width = feature_width
+            if plan.layers_per_pass is None and raw_width is None:
+                part_width, _ = _probe_feature_dim(
+                    model, benchmark, stim_fallback, recording_target=plan.recording_target,
+                    probe_stimuli=probe_input, layers_per_pass=1)
+                part_width = part_width or feature_width
         metric_obs = plan.resolved_metric_observations
         metric_fw = plan.resolved_metric_feature_width(feature_width)
-        dtype_bytes = plan.activation_dtype_bytes
+        dtype_bytes = probed.get('itemsize', plan.activation_dtype_bytes)
         category = plan.metric_category or _detect_metric_category(benchmark)
         runs_ceiling = plan.runs_ceiling_metric
     else:
@@ -755,7 +767,7 @@ def check_memory(
                         "stimulus_set (nothing to extract).")
             return 'not run: not applicable, the benchmark has no stimulus set'
         n_features, source = _resolve_feature_dim(
-            model, benchmark, feature_dim, stimulus_set)
+            model, benchmark, feature_dim, stimulus_set, found=probed)
         if n_features is None:
             return f'not run: {source}'  # unresolved feature dim; _probe_feature_dim already warned
         approximate = True
@@ -763,9 +775,15 @@ def check_memory(
             benchmark, stimulus_set)
         feature_width = metric_fw = n_features
         metric_obs = n_presentations
-        dtype_bytes = ACTIVATION_DTYPE_BYTES
+        dtype_bytes = probed.get('itemsize', ACTIVATION_DTYPE_BYTES)
         category = _detect_metric_category(benchmark)
         runs_ceiling = category != 'behavioral'
+
+    # Host RAM, not VRAM: the plan models host-side arrays (see get_host_available_memory). Read after the width
+    # probe, so the baseline holds what the probe started (the model on its device, the GPU libraries).
+    available = get_host_available_memory()
+    import psutil
+    baseline_rss = psutil.Process().memory_info().rss
 
     n_targets = _get_n_targets(benchmark)
 
@@ -788,10 +806,20 @@ def check_memory(
         estimated_ceiling_memory = 0
     metric_total = (estimated_metric_memory + estimated_ceiling_memory) * PIPELINE_OVERHEAD
 
-    # The metric runs while the extracted activations are still resident.
-    peak_from_extraction = baseline_rss + extraction_transient
-    peak_from_metric = baseline_rss + held_activations + metric_total
-    total_estimated = max(peak_from_extraction, peak_from_metric)
+    # The metric runs while the extracted activations are still resident. The benchmark's own arrays (plan
+    # data_bytes) are held during both; a copy of its largest part (plan part_copy_bytes) is made with the
+    # response held, before the metric; its own reading of data has a peak of its own (plan data_peak_bytes).
+    data = (plan.data_bytes or 0) if plan is not None else 0
+    part_copy = (n_presentations * part_width * plan.part_copy_bytes
+                 if plan is not None and plan.part_copy_bytes is not None else 0)
+    peak_from_extraction = baseline_rss + extraction_transient + data
+    peak_from_metric = baseline_rss + held_activations + max(metric_total, part_copy) + data
+    peak_from_data = (baseline_rss + plan.data_peak_bytes
+                      if plan is not None and plan.data_peak_bytes is not None else 0)
+    total_estimated = max(peak_from_extraction, peak_from_metric, peak_from_data)
+    stated = ''.join([f", data: {data / 1e9:.1f} GB" if data else '',
+                      f", copy of the largest part: {part_copy / 1e9:.1f} GB" if part_copy else '',
+                      f", reading of the data: {peak_from_data / 1e9:.1f} GB" if peak_from_data else ''])
 
     grounding = "APPROXIMATE" if approximate else "DECLARED-grounded"
     total_system = available + baseline_rss
@@ -807,7 +835,8 @@ def check_memory(
             f"ceiling: {estimated_ceiling_memory / 1e9:.1f} GB, "
             f"n_features: {feature_width} [{source}], "
             f"n_presentations: {n_presentations}"
-            f"{' [declared]' if cardinality_declared else ' [approx]'}). "
+            f"{' [declared]' if cardinality_declared else ' [approx]'}{stated}, "
+            f"process at the check, after the width probe: {baseline_rss / 1e9:.1f} GB). "
             f"Available host RAM: {total_system / 1e9:.1f} GB.{limited} This {grounding} "
             f"estimate uses heuristic workspace factors and may over-count — if it "
             f"is a false rejection, set check_mem=False. To lower the extraction peak "
@@ -817,7 +846,8 @@ def check_memory(
         )
 
     utilization = total_estimated / total_system if total_system > 0 else 0
-    peak_source = "extraction" if peak_from_extraction >= peak_from_metric else "metric"
+    peak_source = ("data" if peak_from_data > max(peak_from_extraction, peak_from_metric) else
+                   "extraction" if peak_from_extraction >= peak_from_metric else "metric")
     if approximate:
         caveat = ("APPROXIMATE: cardinality/width guessed from len(stimulus_set) + "
                   "identifier, and the peak model is heuristic, so this is not a "
@@ -832,7 +862,8 @@ def check_memory(
         f"[{category}, {feature_width} features via {source}, "
         f"{n_presentations} presentations]: {total_estimated / 1e9:.1f} GB peak "
         f"(held activations: {held_activations / 1e9:.1f} GB; "
-        f"metric: {estimated_metric_memory / 1e9:.1f} GB; "
+        f"metric: {estimated_metric_memory / 1e9:.1f} GB{stated.replace(', ', '; ')}; "
+        f"process at the check, after the width probe: {baseline_rss / 1e9:.1f} GB; "
         f"bottleneck: {peak_source}) — {total_system / 1e9:.1f} GB host RAM "
         f"({utilization:.0%} utilization).{limited} {caveat}"
     )

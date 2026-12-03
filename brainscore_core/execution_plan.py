@@ -37,6 +37,13 @@ def _positive_int(value, name):
     return ivalue
 
 
+def _non_negative_int(value, name):
+    """Return value as an int that is 0 or more (a count of bytes), rejecting bools and floats."""
+    if type(value) is int and value == 0:
+        return 0
+    return _positive_int(value, name)
+
+
 @dataclass(frozen=True)
 class ExecutionPlan:
     """Memory-relevant execution shape of a (model, benchmark) run.
@@ -76,11 +83,22 @@ class ExecutionPlan:
       choke on a raw video row. A function of the subject that returns that table
       when the input shown depends on the subject. Only used when
       ``feature_width`` is probed; defaults to the benchmark's stimulus set.
-    - ``activation_dtype_bytes``: bytes per activation element (float32 = 4).
+    - ``activation_dtype_bytes``: bytes per activation element (float32 = 4) when the width is
+      declared, not probed. A probed width brings the item size of the probed response (2 for a
+      half-precision model), which then counts in place of this field.
     - ``layers_per_pass``: the benchmark asks its neural answer in parts of at most
       this many layers and holds one part at a time (``Session(layers_per_pass=...)``).
       The probe then takes the width of the largest part, not of the whole answer.
       None (default): the benchmark holds the whole answer.
+    - ``data_bytes``: bytes of the benchmark's own arrays held while it records and fits (its
+      targets, the data of the participants it keeps, a fixed work array), added to those peaks.
+      None (default): not counted, as before.
+    - ``data_peak_bytes``: the benchmark's own peak while it reads its data (before or between
+      recordings, with the data it keeps), a peak of its own. None (default): none.
+    - ``part_copy_bytes``: bytes per value of a copy the benchmark makes of the largest part of the
+      response, one part at a time (8: the float64 copy of one layer in a band of products). The
+      check probes the width of the largest layer (one picture, parts of one layer) and counts
+      ``rows x that width x part_copy_bytes`` beside the held response. None (default): no copy.
     """
     n_extraction_presentations: int
     feature_width: Optional[int] = None
@@ -92,6 +110,9 @@ class ExecutionPlan:
     probe_stimuli: Optional[Any] = None
     activation_dtype_bytes: int = 4
     layers_per_pass: Optional[int] = None
+    data_bytes: Optional[int] = None
+    data_peak_bytes: Optional[int] = None
+    part_copy_bytes: Optional[int] = None
 
     def __post_init__(self):
         # frozen dataclass: normalize/validate via object.__setattr__
@@ -110,6 +131,11 @@ class ExecutionPlan:
              _positive_int(self.activation_dtype_bytes, 'activation_dtype_bytes'))
         if self.layers_per_pass is not None:
             _set(self, 'layers_per_pass', _positive_int(self.layers_per_pass, 'layers_per_pass'))
+        for name in ('data_bytes', 'data_peak_bytes'):
+            if getattr(self, name) is not None:
+                _set(self, name, _non_negative_int(getattr(self, name), name))
+        if self.part_copy_bytes is not None:
+            _set(self, 'part_copy_bytes', _positive_int(self.part_copy_bytes, 'part_copy_bytes'))
         if not isinstance(self.runs_ceiling_metric, bool):
             raise ValueError(
                 f"runs_ceiling_metric must be a bool, got {self.runs_ceiling_metric!r}")
