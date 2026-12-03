@@ -439,7 +439,7 @@ def _isolate_probe_identifier(probe_stimuli, stimulus_set):
 
 
 def _probe_feature_dim(model, benchmark, stimulus_set,
-                       recording_target=None, probe_stimuli=None):
+                       recording_target=None, probe_stimuli=None, layers_per_pass=None):
     """Discover the recording-layer feature width from ONE stimulus.
 
     Feature width is stimulus-invariant (the layer's channel count), so one
@@ -450,6 +450,9 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
     benchmark actually processes (e.g. one frame for a video-expanding benchmark),
     so an image-only model isn't handed a raw video row. Without them, records a
     SINGLE region at a time (see _probe_regions) over the raw stimulus set.
+
+    With ``layers_per_pass`` the probe asks the answer in parts, as the run does, keeps
+    no part (a source that keeps no history) and returns the width of the largest part.
 
     Returns (n_features, region_used), or (None, reason) when no region yields a
     readable width: the check then makes no estimate, says so in one warning line
@@ -486,7 +489,10 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
         # One session through participate, the same way every subject is
         # evaluated; no probing of the subject's methods or class.
         try:
-            result = neural_response(model, one, [f'neural:{region}'], time_bins=time_bins)
+            if layers_per_pass is None:
+                result = neural_response(model, one, [f'neural:{region}'], time_bins=time_bins)
+            else:
+                result = _largest_part(model, one, f'neural:{region}', time_bins, layers_per_pass)
         except Exception as e:
             last_error = e
             continue
@@ -503,6 +509,22 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
         last_error,
     )
     return None, f'the feature-width probe failed: {last_error}'
+
+
+def _largest_part(model, stimuli, channel, time_bins, layers_per_pass):
+    """The largest part of the answer on ``channel``, asked in parts; no other part is kept."""
+    from brainscore_core.streaming_helpers import stimulus_session
+    session = stimulus_session(stimuli, [channel], time_bins=time_bins, layers_per_pass=layers_per_pass)
+    session.source.history_limit = 0
+    largest = {}
+
+    def keep(event):
+        size = getattr(event.payload, 'sizes', {}).get('neuroid', 0)
+        if size > largest.get('size', -1):
+            largest.update(size=size, payload=event.payload)
+    with session.observe(on_output=keep):
+        model.participate(session)
+    return largest.get('payload')
 
 
 def _resolve_feature_dim(model, benchmark, feature_dim, stimulus_set):
@@ -619,7 +641,7 @@ def check_memory(
             feature_width, detail = _probe_feature_dim(
                 model, benchmark, stim_fallback,
                 recording_target=plan.recording_target,
-                probe_stimuli=probe_input)
+                probe_stimuli=probe_input, layers_per_pass=plan.layers_per_pass)
             if feature_width is None:
                 return f'not run: {detail}'  # probe failed; _probe_feature_dim already warned
         metric_obs = plan.resolved_metric_observations

@@ -77,6 +77,10 @@ class ExecutionPlan:
       when the input shown depends on the subject. Only used when
       ``feature_width`` is probed; defaults to the benchmark's stimulus set.
     - ``activation_dtype_bytes``: bytes per activation element (float32 = 4).
+    - ``layers_per_pass``: the benchmark asks its neural answer in parts of at most
+      this many layers and holds one part at a time (``Session(layers_per_pass=...)``).
+      The probe then takes the width of the largest part, not of the whole answer.
+      None (default): the benchmark holds the whole answer.
     """
     n_extraction_presentations: int
     feature_width: Optional[int] = None
@@ -87,6 +91,7 @@ class ExecutionPlan:
     recording_target: Optional[Any] = None
     probe_stimuli: Optional[Any] = None
     activation_dtype_bytes: int = 4
+    layers_per_pass: Optional[int] = None
 
     def __post_init__(self):
         # frozen dataclass: normalize/validate via object.__setattr__
@@ -103,6 +108,8 @@ class ExecutionPlan:
                  _positive_int(self.metric_feature_width, 'metric_feature_width'))
         _set(self, 'activation_dtype_bytes',
              _positive_int(self.activation_dtype_bytes, 'activation_dtype_bytes'))
+        if self.layers_per_pass is not None:
+            _set(self, 'layers_per_pass', _positive_int(self.layers_per_pass, 'layers_per_pass'))
         if not isinstance(self.runs_ceiling_metric, bool):
             raise ValueError(
                 f"runs_ceiling_metric must be a bool, got {self.runs_ceiling_metric!r}")

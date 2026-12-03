@@ -6,6 +6,7 @@ import pytest
 
 from brainscore_core import Subject
 from brainscore_core._evaluation import measures
+from brainscore_core.memory import _largest_part
 from brainscore_core.streaming import Session, StreamEvent
 from brainscore_core.streaming_helpers import (drive_neural_session, neural_response,
                                                stimulus_session)
@@ -128,3 +129,7 @@ def test_the_record_states_the_setting_and_the_part_count():
         neural_response(LayeredSubject(), _stimuli(), ['neural:cortex'])
     assert 'layers_per_pass' not in measures.execution_attrs(record)
 
+
+def test_the_memory_probe_takes_the_largest_part():
+    largest = _largest_part(LayeredSubject(), _stimuli(['a']), 'neural:cortex', None, 1)
+    assert largest.sizes['neuroid'] == 3
