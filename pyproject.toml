@@ -93,6 +93,8 @@ filterwarnings = [
 [tool.setuptools.package-data]
 # include bash files (e.g. 'test_plugin.sh') in package install
 "brainscore_core.plugin_management" = ["**"]
+# the 1000 ImageNet synsets of the legacy label task (legacy_facade._label_list)
+"brainscore_core" = ["imagenet_classes.txt"]
 
 [tool.setuptools.packages.find]
 include = ["brainscore_core*"]

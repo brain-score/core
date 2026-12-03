@@ -370,7 +370,24 @@ def test_a_label_task_with_a_list_is_asked_as_a_choice_and_answered_as_labels():
     assert 'response_state' not in labels.coords and 'raw_answer' not in labels.coords
 
 
-@pytest.mark.parametrize('task, setting', [('label', 'imagenet'), ('label', ['cat']),
+def test_the_imagenet_label_task_is_asked_as_a_choice_among_the_1000_synsets():
+    """``start_task('label', 'imagenet')`` names the 1000 synsets in the order of
+    brainscore_vision's imagenet_classes.txt; the benchmark receives one synset per stimulus."""
+    from brainscore_core.responses import Choice
+    subject = _ChoiceAnswerer()
+    facade = LegacyBenchmarkFacade(subject, visual_degrees=8)
+    facade.start_task('label', 'imagenet')
+    labels = list(facade._task.response.labels)
+    assert isinstance(facade._task.response, Choice) and facade._task.fitting_stimuli is None
+    assert len(labels) == len(set(labels)) == 1000
+    assert labels[:2] == ['n01440764', 'n01443537'] and labels[-1] == 'n15075141'
+    answer = facade.look_at(_label_stimuli())
+    (session,) = subject.sessions
+    assert list(session.outputs) == ['behavior:choice']
+    assert list(answer.values[0]) == ['n01443537', 'n01443537']
+
+
+@pytest.mark.parametrize('task, setting', [('label', ['cat']),
                                           ('probabilities', None), ('odd_one_out', None)])
 def test_other_legacy_tasks_stay_on_bare_behavior(task, setting):
     facade = LegacyBenchmarkFacade(_ChoiceAnswerer(), visual_degrees=8)
