@@ -540,8 +540,8 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
     With ``layers_per_pass`` the probe asks the answer in parts, as the run does, keeps
     no part (a source that keeps no history) and returns the width of the largest part.
 
-    ``found`` (a dict, optional) receives ``itemsize``: the bytes of one value of the probed response
-    (4 for float32, 2 for a half-precision model).
+    ``found`` (a dict, optional) receives ``probed`` (True) and ``itemsize``: the bytes of one value of the
+    response of the probe that gave the width (4 for float32, 2 for a half-precision model).
 
     Returns (n_features, region_used), or (None, reason) when no region yields a
     readable width: the check then makes no estimate, says so in one warning line
@@ -586,14 +586,19 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
             last_error = e
             continue
         shape = getattr(result, 'shape', None)
-        if found is not None and getattr(getattr(result, 'dtype', None), 'kind', '') in 'fiuc' \
-                and getattr(result, 'dtype', None) is not None:
-            found['itemsize'] = int(result.dtype.itemsize)
+        width = None
         if layers_per_pass is not None:                    # the parts: the neuroids, not the last axis
             if result is not None and _neuroid_size(result) > 0:
-                return _neuroid_size(result), region
+                width = _neuroid_size(result)
         elif shape is not None and len(shape) >= 2 and int(shape[-1]) > 0:
-            return int(shape[-1]), region
+            width = int(shape[-1])
+        if width is not None:
+            dtype = getattr(result, 'dtype', None)
+            if found is not None:
+                found['probed'] = True
+                if getattr(dtype, 'kind', None) in ('f', 'i', 'u', 'c'):
+                    found['itemsize'] = int(dtype.itemsize)     # of the probe that gave the width
+            return width, region
         last_error = (f"probe returned shape {shape!r} "
                       f"(need >=2 dims and a positive feature width)")
     logger.warning(
@@ -629,6 +634,16 @@ def _neuroid_size(payload) -> int:
         return int(sizes['neuroid'])
     shape = getattr(payload, 'shape', ())
     return int(shape[-1]) if len(shape) else 0
+
+
+def _held_item_size(probed: Optional[int], declared: int, states_copies: bool) -> int:
+    """The bytes of one held value: the probed item size when it is larger than the default 4, or smaller and
+    the plan states the copies it makes (``part_copy_bytes``); a plan's own value other than 4 always."""
+    if probed is None or declared != ACTIVATION_DTYPE_BYTES:
+        return declared
+    if probed > declared or states_copies:
+        return probed
+    return declared
 
 
 def _resolve_feature_dim(model, benchmark, feature_dim, stimulus_set, found=None):
@@ -756,7 +771,8 @@ def check_memory(
                 part_width = part_width or feature_width
         metric_obs = plan.resolved_metric_observations
         metric_fw = plan.resolved_metric_feature_width(feature_width)
-        dtype_bytes = probed.get('itemsize', plan.activation_dtype_bytes)
+        dtype_bytes = _held_item_size(probed.get('itemsize'), plan.activation_dtype_bytes,
+                                      states_copies=plan.part_copy_bytes is not None)
         category = plan.metric_category or _detect_metric_category(benchmark)
         runs_ceiling = plan.runs_ceiling_metric
     else:
@@ -775,7 +791,7 @@ def check_memory(
             benchmark, stimulus_set)
         feature_width = metric_fw = n_features
         metric_obs = n_presentations
-        dtype_bytes = probed.get('itemsize', ACTIVATION_DTYPE_BYTES)
+        dtype_bytes = _held_item_size(probed.get('itemsize'), ACTIVATION_DTYPE_BYTES, states_copies=False)
         category = _detect_metric_category(benchmark)
         runs_ceiling = category != 'behavioral'
 
@@ -819,7 +835,9 @@ def check_memory(
     total_estimated = max(peak_from_extraction, peak_from_metric, peak_from_data)
     stated = ''.join([f", data: {data / 1e9:.1f} GB" if data else '',
                       f", copy of the largest part: {part_copy / 1e9:.1f} GB" if part_copy else '',
-                      f", reading of the data: {peak_from_data / 1e9:.1f} GB" if peak_from_data else ''])
+                      f", reading of the data: {plan.data_peak_bytes / 1e9:.1f} GB" if peak_from_data else ''])
+    process = ('process at the check, after the width probe' if 'probed' in probed
+               else 'process at the check (no width probe: the width was declared)')
 
     grounding = "APPROXIMATE" if approximate else "DECLARED-grounded"
     total_system = available + baseline_rss
@@ -836,7 +854,7 @@ def check_memory(
             f"n_features: {feature_width} [{source}], "
             f"n_presentations: {n_presentations}"
             f"{' [declared]' if cardinality_declared else ' [approx]'}{stated}, "
-            f"process at the check, after the width probe: {baseline_rss / 1e9:.1f} GB). "
+            f"{process}: {baseline_rss / 1e9:.1f} GB). "
             f"Available host RAM: {total_system / 1e9:.1f} GB.{limited} This {grounding} "
             f"estimate uses heuristic workspace factors and may over-count — if it "
             f"is a false rejection, set check_mem=False. To lower the extraction peak "
@@ -863,7 +881,7 @@ def check_memory(
         f"{n_presentations} presentations]: {total_estimated / 1e9:.1f} GB peak "
         f"(held activations: {held_activations / 1e9:.1f} GB; "
         f"metric: {estimated_metric_memory / 1e9:.1f} GB{stated.replace(', ', '; ')}; "
-        f"process at the check, after the width probe: {baseline_rss / 1e9:.1f} GB; "
+        f"{process}: {baseline_rss / 1e9:.1f} GB; "
         f"bottleneck: {peak_source}) — {total_system / 1e9:.1f} GB host RAM "
         f"({utilization:.0%} utilization).{limited} {caveat}"
     )

@@ -39,8 +39,13 @@ def _positive_int(value, name):
 
 def _non_negative_int(value, name):
     """Return value as an int that is 0 or more (a count of bytes), rejecting bools and floats."""
-    if type(value) is int and value == 0:
-        return 0
+    import operator
+    if not isinstance(value, bool) and type(value).__name__ != 'bool_':
+        try:
+            if operator.index(value) == 0:
+                return 0
+        except TypeError:
+            pass
     return _positive_int(value, name)
 
 
@@ -83,9 +88,11 @@ class ExecutionPlan:
       choke on a raw video row. A function of the subject that returns that table
       when the input shown depends on the subject. Only used when
       ``feature_width`` is probed; defaults to the benchmark's stimulus set.
-    - ``activation_dtype_bytes``: bytes per activation element (float32 = 4) when the width is
-      declared, not probed. A probed width brings the item size of the probed response (2 for a
-      half-precision model), which then counts in place of this field.
+    - ``activation_dtype_bytes``: bytes per activation element (float32 = 4). A probed width brings
+      the item size of the probed response: a larger one (8 for float64) counts in place of the
+      default 4; a smaller one (2 for a half-precision model) counts only when the plan states the
+      copies it makes of the response (``part_copy_bytes``), as a wider copy is then counted where it is
+      made. A value other than the default 4 is the plan's own statement and is never replaced.
     - ``layers_per_pass``: the benchmark asks its neural answer in parts of at most
       this many layers and holds one part at a time (``Session(layers_per_pass=...)``).
       The probe then takes the width of the largest part, not of the whole answer.

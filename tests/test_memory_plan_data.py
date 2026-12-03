@@ -83,9 +83,31 @@ def test_a_plan_without_the_new_fields_gives_the_estimate_of_before(caplog):
     assert 'data:' not in line and 'copy of the largest part' not in line and 'reading of the data' not in line
 
 
-def test_the_held_response_has_the_item_size_of_the_probed_response(caplog):
+def test_a_smaller_probed_item_size_counts_only_when_the_plan_states_its_copies(caplog):
+    _, line = _estimate(Layered(dtype='float16'), _benchmark(part_copy_bytes=8), caplog)
+    assert 'held activations: 10.0 GB' in line             # 10^9 x 5 units x 2 bytes: the copies are stated
     _, line = _estimate(Layered(dtype='float16'), _benchmark(), caplog)
-    assert 'held activations: 10.0 GB' in line             # 10^9 x 5 units x 2 bytes
+    assert 'held activations: 20.0 GB' in line             # no statement: 4 bytes, as before
+
+
+def test_a_larger_probed_item_size_always_counts(caplog):
+    _, line = _estimate(Layered(dtype='float64'), _benchmark(), caplog)
+    assert 'held activations: 40.0 GB' in line
+
+
+@pytest.mark.parametrize('dtype', ['float16', 'float64'])
+def test_a_plan_s_own_item_size_is_not_replaced_by_the_probe(caplog, dtype):
+    _, line = _estimate(Layered(dtype=dtype), _benchmark(activation_dtype_bytes=12, part_copy_bytes=8), caplog)
+    assert 'held activations: 60.0 GB' in line
+
+
+def test_the_message_says_when_no_width_probe_ran(caplog):
+    _, line = _estimate(Layered(), _benchmark(feature_width=5), caplog)
+    assert 'no width probe: the width was declared' in line and 'after the width probe' not in line
+
+
+def test_a_numpy_zero_is_a_count_of_bytes():
+    assert ExecutionPlan(n_extraction_presentations=1, data_bytes=np.int64(0)).data_bytes == 0
 
 
 def test_the_baseline_is_read_after_the_width_probe(caplog):
