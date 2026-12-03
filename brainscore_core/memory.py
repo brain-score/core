@@ -30,6 +30,7 @@ import logging
 import resource
 import sys
 import warnings
+from pathlib import Path
 from typing import Optional
 
 from brainscore_core.execution_plan import ExecutionPlan, _positive_int as _validate_positive_int
@@ -70,7 +71,10 @@ def get_available_memory() -> int:
 
 
 def get_host_available_memory() -> int:
-    """Available HOST (system) RAM in bytes, always via psutil.
+    """Available HOST (system) RAM in bytes: the host's available memory (psutil), or less when the process
+    runs in a control group with a memory limit (a container, an AWS Batch job): then the smaller of the two,
+    the group's room being its limit minus its working set (``_cgroup_available``). With no limit (or no
+    control group, as on macOS) the result is the host's available memory, as before.
 
     The extraction-plan estimate models host-side numpy/sklearn arrays (the
     activation matrix and the metric design matrix), so it must be compared
@@ -80,7 +84,71 @@ def get_host_available_memory() -> int:
     unmodeled OOM failure mode).
     """
     import psutil
-    return psutil.virtual_memory().available
+    available = psutil.virtual_memory().available
+    room = _cgroup_available()
+    return available if room is None else min(available, room)
+
+
+_PROC_CGROUP = Path('/proc/self/cgroup')
+_CGROUP_ROOT = Path('/sys/fs/cgroup')
+
+
+def _cgroup_available() -> Optional[int]:
+    """The memory the control group of this process may still use, in bytes, or None when no group of the
+    process (nor an ancestor) has a limit. cgroup v2 (``0::<path>``: ``memory.max``, ``memory.current``) and v1
+    (the ``memory`` controller: ``memory.limit_in_bytes``, ``memory.usage_in_bytes``; a limit at or above the
+    host's memory is no limit). The use is the working set: the usage minus the inactive file cache, which the
+    kernel reclaims before it kills (``inactive_file`` / ``total_inactive_file`` in ``memory.stat``). Each level
+    from the group to the root of the mount counts; the smallest room wins. Unreadable files: no limit."""
+    try:
+        lines = _PROC_CGROUP.read_text().splitlines()
+    except OSError:
+        return None
+    rooms = []
+    for line in lines:
+        number, controllers, path = (line.split(':', 2) + ['', ''])[:3]
+        if number == '0' and controllers == '':                   # v2
+            base, names = _CGROUP_ROOT, ('memory.max', 'memory.current', 'inactive_file')
+        elif 'memory' in controllers.split(','):                    # v1
+            base, names = _CGROUP_ROOT / 'memory', ('memory.limit_in_bytes', 'memory.usage_in_bytes',
+                                                    'total_inactive_file')
+        else:
+            continue
+        parts = [part for part in path.strip().split('/') if part]
+        # The levels of the group, deepest first; in a container the group's path is often not under the mount,
+        # whose root is then the container's own group.
+        for depth in range(len(parts), -1, -1):
+            room = _room(base.joinpath(*parts[:depth]), *names)
+            if room is not None:
+                rooms.append(room)
+    return min(rooms) if rooms else None
+
+
+def _room(folder: Path, limit_name: str, usage_name: str, inactive_name: str) -> Optional[int]:
+    """Limit minus working set of one group folder, or None (no folder, no limit, unreadable)."""
+    try:
+        limit = (folder / limit_name).read_text().strip()
+        usage = int((folder / usage_name).read_text().strip())
+    except (OSError, ValueError):
+        return None
+    if limit == 'max':
+        return None
+    try:
+        limit = int(limit)
+    except ValueError:
+        return None
+    import psutil
+    if limit >= psutil.virtual_memory().total:                    # v1 writes a huge number for no limit
+        return None
+    inactive = 0
+    try:
+        for line in (folder / 'memory.stat').read_text().splitlines():
+            key, _, value = line.partition(' ')
+            if key == inactive_name:
+                inactive = int(value)
+    except (OSError, ValueError):
+        pass
+    return max(0, limit - max(0, usage - inactive))
 
 
 def get_peak_memory() -> int:
