@@ -464,10 +464,14 @@ def _without_none(values: list) -> list:
 def _label_list(task, fitting_stimuli):
     """The labels of a legacy label task with a list of labels, else ``None``.
 
-    ``start_task('label', [...])`` names the options of a forced choice. The label
-    task with ``'imagenet'`` (1000 synsets, which core does not list) and every other
-    task stay on bare ``behavior``.
+    ``start_task('label', [...])`` names the options of a forced choice.
+    ``start_task('label', 'imagenet')`` names the 1000 ImageNet synsets, in the order of
+    ``brainscore_vision``'s ``imagenet_classes.txt`` (core keeps the same file,
+    ``imagenet_classes.txt``). Every other task stays on bare ``behavior``.
     """
+    if task == 'label' and fitting_stimuli == 'imagenet':
+        from pathlib import Path
+        return (Path(__file__).parent / 'imagenet_classes.txt').read_text().split()
     if task != 'label' or isinstance(fitting_stimuli, str) or \
             not isinstance(fitting_stimuli, (list, tuple)):
         return None
