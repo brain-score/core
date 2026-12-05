@@ -30,6 +30,7 @@ import logging
 import resource
 import sys
 import warnings
+from pathlib import Path
 from typing import Optional
 
 from brainscore_core.execution_plan import ExecutionPlan, _positive_int as _validate_positive_int
@@ -70,7 +71,10 @@ def get_available_memory() -> int:
 
 
 def get_host_available_memory() -> int:
-    """Available HOST (system) RAM in bytes, always via psutil.
+    """Available HOST (system) RAM in bytes: the host's available memory (psutil), or less when the process
+    runs in a control group with a memory limit (a container, an AWS Batch job): then the smaller of the two,
+    the group's room being its limit minus its working set (``_cgroup_available``). With no limit (or no
+    control group, as on macOS) the result is the host's available memory, as before.
 
     The extraction-plan estimate models host-side numpy/sklearn arrays (the
     activation matrix and the metric design matrix), so it must be compared
@@ -80,7 +84,89 @@ def get_host_available_memory() -> int:
     unmodeled OOM failure mode).
     """
     import psutil
-    return psutil.virtual_memory().available
+    available = psutil.virtual_memory().available
+    room = _cgroup_available()
+    return available if room is None else min(available, room)
+
+
+_PROC_CGROUP = Path('/proc/self/cgroup')
+_CGROUP_ROOT = Path('/sys/fs/cgroup')
+
+
+def _cgroup_available() -> Optional[int]:
+    """The memory the control group of this process may still use, in bytes, or None (``_cgroup_limit``)."""
+    group = _cgroup_limit()
+    return None if group is None else group[0]
+
+
+def _cgroup_limit() -> Optional[tuple]:
+    """``(room, limit, working set)`` in bytes of the group level with the least room, or None when no group of the
+    process (nor an ancestor) has a limit. cgroup v2 (``0::<path>``: ``memory.max``, ``memory.current``) and v1
+    (the ``memory`` controller: ``memory.limit_in_bytes``, ``memory.usage_in_bytes``; a limit at or above the
+    host's memory is no limit). The use is the working set: the usage minus the inactive file cache, which the
+    kernel reclaims before it kills (``inactive_file`` / ``total_inactive_file`` in ``memory.stat``). Each level
+    from the group to the root of the mount counts; the smallest room wins. Unreadable files: no limit."""
+    try:
+        lines = _PROC_CGROUP.read_text().splitlines()
+    except OSError:
+        return None
+    rooms = []
+    for line in lines:
+        number, controllers, path = (line.split(':', 2) + ['', ''])[:3]
+        if number == '0' and controllers == '':                   # v2
+            base, names = _CGROUP_ROOT, ('memory.max', 'memory.current', 'inactive_file')
+        elif 'memory' in controllers.split(','):                    # v1
+            base, names = _CGROUP_ROOT / 'memory', ('memory.limit_in_bytes', 'memory.usage_in_bytes',
+                                                    'total_inactive_file')
+        else:
+            continue
+        parts = [part for part in path.strip().split('/') if part]
+        # The levels of the group, deepest first; in a container the group's path is often not under the mount,
+        # whose root is then the container's own group.
+        for depth in range(len(parts), -1, -1):
+            room = _room(base.joinpath(*parts[:depth]), *names)
+            if room is not None:
+                rooms.append(room)
+    return min(rooms) if rooms else None
+
+
+def _cgroup_note(available: int) -> str:
+    """A sentence for the memory check's messages when the control group's limit gives ``available``; '' else."""
+    group = _cgroup_limit()
+    if group is None or group[0] > available:
+        return ''
+    room, limit, working = group
+    return (f" The control group of this process limits it: limit {limit / 1e9:.1f} GB, working set "
+            f"{working / 1e9:.1f} GB, room {room / 1e9:.1f} GB (less than the host's free memory).")
+
+
+def _room(folder: Path, limit_name: str, usage_name: str, inactive_name: str) -> Optional[tuple]:
+    """``(limit minus working set, limit, working set)`` of one group folder, or None (no folder, no limit,
+    unreadable)."""
+    try:
+        limit = (folder / limit_name).read_text().strip()
+        usage = int((folder / usage_name).read_text().strip())
+    except (OSError, ValueError):
+        return None
+    if limit == 'max':
+        return None
+    try:
+        limit = int(limit)
+    except ValueError:
+        return None
+    import psutil
+    if limit >= psutil.virtual_memory().total:                    # v1 writes a huge number for no limit
+        return None
+    inactive = 0
+    try:
+        for line in (folder / 'memory.stat').read_text().splitlines():
+            key, _, value = line.partition(' ')
+            if key == inactive_name:
+                inactive = int(value)
+    except (OSError, ValueError):
+        pass
+    working = max(0, usage - inactive)
+    return max(0, limit - working), limit, working
 
 
 def get_peak_memory() -> int:
@@ -439,7 +525,7 @@ def _isolate_probe_identifier(probe_stimuli, stimulus_set):
 
 
 def _probe_feature_dim(model, benchmark, stimulus_set,
-                       recording_target=None, probe_stimuli=None):
+                       recording_target=None, probe_stimuli=None, layers_per_pass=None, found=None):
     """Discover the recording-layer feature width from ONE stimulus.
 
     Feature width is stimulus-invariant (the layer's channel count), so one
@@ -450,6 +536,12 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
     benchmark actually processes (e.g. one frame for a video-expanding benchmark),
     so an image-only model isn't handed a raw video row. Without them, records a
     SINGLE region at a time (see _probe_regions) over the raw stimulus set.
+
+    With ``layers_per_pass`` the probe asks the answer in parts, as the run does, keeps
+    no part (a source that keeps no history) and returns the width of the largest part.
+
+    ``found`` (a dict, optional) receives ``probed`` (True) and ``itemsize``: the bytes of one value of the
+    response of the probe that gave the width (4 for float32, 2 for a half-precision model).
 
     Returns (n_features, region_used), or (None, reason) when no region yields a
     readable width: the check then makes no estimate, says so in one warning line
@@ -486,13 +578,27 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
         # One session through participate, the same way every subject is
         # evaluated; no probing of the subject's methods or class.
         try:
-            result = neural_response(model, one, [f'neural:{region}'], time_bins=time_bins)
+            if layers_per_pass is None:
+                result = neural_response(model, one, [f'neural:{region}'], time_bins=time_bins)
+            else:
+                result = _largest_part(model, one, f'neural:{region}', time_bins, layers_per_pass)
         except Exception as e:
             last_error = e
             continue
         shape = getattr(result, 'shape', None)
-        if shape is not None and len(shape) >= 2 and int(shape[-1]) > 0:
-            return int(shape[-1]), region
+        width = None
+        if layers_per_pass is not None:                    # the parts: the neuroids, not the last axis
+            if result is not None and _neuroid_size(result) > 0:
+                width = _neuroid_size(result)
+        elif shape is not None and len(shape) >= 2 and int(shape[-1]) > 0:
+            width = int(shape[-1])
+        if width is not None:
+            dtype = getattr(result, 'dtype', None)
+            if found is not None:
+                found['probed'] = True
+                if getattr(dtype, 'kind', None) in ('f', 'i', 'u', 'c'):
+                    found['itemsize'] = int(dtype.itemsize)     # of the probe that gave the width
+            return width, region
         last_error = (f"probe returned shape {shape!r} "
                       f"(need >=2 dims and a positive feature width)")
     logger.warning(
@@ -505,7 +611,42 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
     return None, f'the feature-width probe failed: {last_error}'
 
 
-def _resolve_feature_dim(model, benchmark, feature_dim, stimulus_set):
+def _largest_part(model, stimuli, channel, time_bins, layers_per_pass):
+    """The largest part of the answer on ``channel``, asked in parts; no other part is kept."""
+    from brainscore_core.streaming_helpers import stimulus_session
+    session = stimulus_session(stimuli, [channel], time_bins=time_bins, layers_per_pass=layers_per_pass)
+    session.source.history_limit = 0
+    largest = {}
+
+    def keep(event):
+        size = _neuroid_size(event.payload)
+        if size > largest.get('size', -1):
+            largest.update(size=size, payload=event.payload)
+    with session.observe(on_output=keep):
+        model.participate(session)
+    return largest.get('payload')
+
+
+def _neuroid_size(payload) -> int:
+    """The count of neuroids of a neural answer: its ``neuroid`` axis, else the last axis of a raw array."""
+    sizes = getattr(payload, 'sizes', None)
+    if sizes is not None and 'neuroid' in sizes:
+        return int(sizes['neuroid'])
+    shape = getattr(payload, 'shape', ())
+    return int(shape[-1]) if len(shape) else 0
+
+
+def _held_item_size(probed: Optional[int], declared: int, states_copies: bool) -> int:
+    """The bytes of one held value: the probed item size when it is larger than the default 4, or smaller and
+    the plan states the copies it makes (``part_copy_bytes``); a plan's own value other than 4 always."""
+    if probed is None or declared != ACTIVATION_DTYPE_BYTES:
+        return declared
+    if probed > declared or states_copies:
+        return probed
+    return declared
+
+
+def _resolve_feature_dim(model, benchmark, feature_dim, stimulus_set, found=None):
     """Resolve the model's per-stimulus feature width, preferring a declaration
     over a probe. Returns (n_features, source); n_features is None if unresolved."""
     if feature_dim is not None:
@@ -515,7 +656,7 @@ def _resolve_feature_dim(model, benchmark, feature_dim, stimulus_set):
         if declared is not None:  # is-not-None, so a declared 0 errors (not skipped)
             name = f'{type(obj).__name__}.{attr}'
             return _validate_positive_int(declared, name), name
-    dim, detail = _probe_feature_dim(model, benchmark, stimulus_set)
+    dim, detail = _probe_feature_dim(model, benchmark, stimulus_set, found=found)
     return (dim, 'single-stimulus probe') if dim is not None else (None, detail)
 
 
@@ -586,11 +727,7 @@ def check_memory(
     :param feature_dim: optional explicit raw feature width (positive int). Fills
         the raw width whether or not a plan is declared — it does NOT disable a plan.
     """
-    # Host RAM, not VRAM: the plan models host-side arrays (see get_host_available_memory).
-    available = get_host_available_memory()
-
-    import psutil
-    baseline_rss = psutil.Process().memory_info().rss
+    probed = {}                                     # the item size of the probed response, when probed
 
     # Resolve the plan first (so an invalid declaration is rejected, and a complete
     # plan needs no stimulus set). A supplied feature_dim FILLS the raw width; it
@@ -619,12 +756,23 @@ def check_memory(
             feature_width, detail = _probe_feature_dim(
                 model, benchmark, stim_fallback,
                 recording_target=plan.recording_target,
-                probe_stimuli=probe_input)
+                probe_stimuli=probe_input, layers_per_pass=plan.layers_per_pass, found=probed)
             if feature_width is None:
                 return f'not run: {detail}'  # probe failed; _probe_feature_dim already warned
+        # The copy the benchmark makes of its largest part (a float64 layer in a band of products): the width
+        # of that part is the probed width when the plan asks parts, else a probe of one layer at a time.
+        part_width = None
+        if plan.part_copy_bytes is not None:
+            part_width = feature_width
+            if plan.layers_per_pass is None and raw_width is None:
+                part_width, _ = _probe_feature_dim(
+                    model, benchmark, stim_fallback, recording_target=plan.recording_target,
+                    probe_stimuli=probe_input, layers_per_pass=1)
+                part_width = part_width or feature_width
         metric_obs = plan.resolved_metric_observations
         metric_fw = plan.resolved_metric_feature_width(feature_width)
-        dtype_bytes = plan.activation_dtype_bytes
+        dtype_bytes = _held_item_size(probed.get('itemsize'), plan.activation_dtype_bytes,
+                                      states_copies=plan.part_copy_bytes is not None)
         category = plan.metric_category or _detect_metric_category(benchmark)
         runs_ceiling = plan.runs_ceiling_metric
     else:
@@ -635,7 +783,7 @@ def check_memory(
                         "stimulus_set (nothing to extract).")
             return 'not run: not applicable, the benchmark has no stimulus set'
         n_features, source = _resolve_feature_dim(
-            model, benchmark, feature_dim, stimulus_set)
+            model, benchmark, feature_dim, stimulus_set, found=probed)
         if n_features is None:
             return f'not run: {source}'  # unresolved feature dim; _probe_feature_dim already warned
         approximate = True
@@ -643,9 +791,15 @@ def check_memory(
             benchmark, stimulus_set)
         feature_width = metric_fw = n_features
         metric_obs = n_presentations
-        dtype_bytes = ACTIVATION_DTYPE_BYTES
+        dtype_bytes = _held_item_size(probed.get('itemsize'), ACTIVATION_DTYPE_BYTES, states_copies=False)
         category = _detect_metric_category(benchmark)
         runs_ceiling = category != 'behavioral'
+
+    # Host RAM, not VRAM: the plan models host-side arrays (see get_host_available_memory). Read after the width
+    # probe, so the baseline holds what the probe started (the model on its device, the GPU libraries).
+    available = get_host_available_memory()
+    import psutil
+    baseline_rss = psutil.Process().memory_info().rss
 
     n_targets = _get_n_targets(benchmark)
 
@@ -668,13 +822,26 @@ def check_memory(
         estimated_ceiling_memory = 0
     metric_total = (estimated_metric_memory + estimated_ceiling_memory) * PIPELINE_OVERHEAD
 
-    # The metric runs while the extracted activations are still resident.
-    peak_from_extraction = baseline_rss + extraction_transient
-    peak_from_metric = baseline_rss + held_activations + metric_total
-    total_estimated = max(peak_from_extraction, peak_from_metric)
+    # The metric runs while the extracted activations are still resident. The benchmark's own arrays (plan
+    # data_bytes) are held during both; a copy of its largest part (plan part_copy_bytes) is made with the
+    # response held, before the metric; its own reading of data has a peak of its own (plan data_peak_bytes).
+    data = (plan.data_bytes or 0) if plan is not None else 0
+    part_copy = (n_presentations * part_width * plan.part_copy_bytes
+                 if plan is not None and plan.part_copy_bytes is not None else 0)
+    peak_from_extraction = baseline_rss + extraction_transient + data
+    peak_from_metric = baseline_rss + held_activations + max(metric_total, part_copy) + data
+    peak_from_data = (baseline_rss + plan.data_peak_bytes
+                      if plan is not None and plan.data_peak_bytes is not None else 0)
+    total_estimated = max(peak_from_extraction, peak_from_metric, peak_from_data)
+    stated = ''.join([f", data: {data / 1e9:.1f} GB" if data else '',
+                      f", copy of the largest part: {part_copy / 1e9:.1f} GB" if part_copy else '',
+                      f", reading of the data: {plan.data_peak_bytes / 1e9:.1f} GB" if peak_from_data else ''])
+    process = ('process at the check, after the width probe' if 'probed' in probed
+               else 'process at the check (no width probe: the width was declared)')
 
     grounding = "APPROXIMATE" if approximate else "DECLARED-grounded"
     total_system = available + baseline_rss
+    limited = _cgroup_note(available)               # '' on a machine with no limit: the messages as before
     if total_estimated > total_system:
         raise MemoryError(
             f"Estimated peak for '{model.identifier}' on "
@@ -686,8 +853,9 @@ def check_memory(
             f"ceiling: {estimated_ceiling_memory / 1e9:.1f} GB, "
             f"n_features: {feature_width} [{source}], "
             f"n_presentations: {n_presentations}"
-            f"{' [declared]' if cardinality_declared else ' [approx]'}). "
-            f"Available host RAM: {total_system / 1e9:.1f} GB. This {grounding} "
+            f"{' [declared]' if cardinality_declared else ' [approx]'}{stated}, "
+            f"{process}: {baseline_rss / 1e9:.1f} GB). "
+            f"Available host RAM: {total_system / 1e9:.1f} GB.{limited} This {grounding} "
             f"estimate uses heuristic workspace factors and may over-count — if it "
             f"is a false rejection, set check_mem=False. To lower the extraction peak "
             f"of a session that records several regions, set the environment variable "
@@ -696,7 +864,8 @@ def check_memory(
         )
 
     utilization = total_estimated / total_system if total_system > 0 else 0
-    peak_source = "extraction" if peak_from_extraction >= peak_from_metric else "metric"
+    peak_source = ("data" if peak_from_data > max(peak_from_extraction, peak_from_metric) else
+                   "extraction" if peak_from_extraction >= peak_from_metric else "metric")
     if approximate:
         caveat = ("APPROXIMATE: cardinality/width guessed from len(stimulus_set) + "
                   "identifier, and the peak model is heuristic, so this is not a "
@@ -711,9 +880,10 @@ def check_memory(
         f"[{category}, {feature_width} features via {source}, "
         f"{n_presentations} presentations]: {total_estimated / 1e9:.1f} GB peak "
         f"(held activations: {held_activations / 1e9:.1f} GB; "
-        f"metric: {estimated_metric_memory / 1e9:.1f} GB; "
+        f"metric: {estimated_metric_memory / 1e9:.1f} GB{stated.replace(', ', '; ')}; "
+        f"{process}: {baseline_rss / 1e9:.1f} GB; "
         f"bottleneck: {peak_source}) — {total_system / 1e9:.1f} GB host RAM "
-        f"({utilization:.0%} utilization). {caveat}"
+        f"({utilization:.0%} utilization).{limited} {caveat}"
     )
     if utilization > 0.8:
         warnings.warn(
