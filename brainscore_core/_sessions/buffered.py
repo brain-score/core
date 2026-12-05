@@ -24,11 +24,12 @@ def _memory(task) -> str:
 
 
 def stimulus_session(stimuli, outputs=None, task=None, *,
-                     time_bins=None, settings=None, streaming: bool = False) -> Session:
+                     time_bins=None, layers_per_pass=None, settings=None,
+                     streaming: bool = False) -> Session:
     """One session that presents every row of ``stimuli``.
 
     The table stays on the session, so the batch drivers answer it with one
-    ``process`` call; ``task``, ``time_bins`` and ``settings`` ride along.
+    ``process`` call; ``task``, ``time_bins``, ``layers_per_pass`` and ``settings`` ride along.
     The events mark the trials with ``begin`` / ``end`` as ``task.trial_memory``
     says (``none`` without a task).
 
@@ -42,7 +43,8 @@ def stimulus_session(stimuli, outputs=None, task=None, *,
     else:
         events = list(_with_trial_memory(_stimulus_events(stimuli), memory))
     session = Session(events, outputs, task,
-                      stimuli=stimuli, time_bins=time_bins, settings=settings)
+                      stimuli=stimuli, time_bins=time_bins, layers_per_pass=layers_per_pass,
+                      settings=settings)
     session.one_answer_per_trial = memory == 'none'
     session.presents_table = True      # the source is the table's own rows, every one, in order
     return session
