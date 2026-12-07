@@ -537,8 +537,9 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
     so an image-only model isn't handed a raw video row. Without them, records a
     SINGLE region at a time (see _probe_regions) over the raw stimulus set.
 
-    With ``layers_per_pass`` the probe asks the answer in parts, as the run does, keeps
-    no part (a source that keeps no history) and returns the width of the largest part.
+    The width is the count of neuroids (``_neuroid_size``) of the largest answer the benchmark holds at
+    one time: the whole answer, or with ``layers_per_pass`` the largest part (the probe then asks the answer
+    in parts, as the run does, and keeps no part: a source that keeps no history).
 
     ``found`` (a dict, optional) receives ``probed`` (True) and ``itemsize``: the bytes of one value of the
     response of the probe that gave the width (4 for float32, 2 for a half-precision model).
@@ -587,11 +588,9 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
             continue
         shape = getattr(result, 'shape', None)
         width = None
-        if layers_per_pass is not None:                    # the parts: the neuroids, not the last axis
-            if result is not None and _neuroid_size(result) > 0:
-                width = _neuroid_size(result)
-        elif shape is not None and len(shape) >= 2 and int(shape[-1]) > 0:
-            width = int(shape[-1])
+        # The neuroids, not the last axis (an answer may end with its time bins), with or without parts.
+        if shape is not None and len(shape) >= 2 and _neuroid_size(result) > 0:
+            width = _neuroid_size(result)
         if width is not None:
             dtype = getattr(result, 'dtype', None)
             if found is not None:
@@ -724,8 +723,10 @@ def check_memory(
     :param model: the model to check
     :param benchmark: the benchmark to check against
     :param safety_factor: unused, kept for API compatibility.
-    :param feature_dim: optional explicit raw feature width (positive int). Fills
-        the raw width whether or not a plan is declared — it does NOT disable a plan.
+    :param feature_dim: optional explicit raw feature width (positive int): the neuroids of the
+        largest answer the benchmark holds at one time (one part when the plan states
+        ``layers_per_pass``), as a probe measures it. Fills the raw width whether or not a
+        plan is declared — it does NOT disable a plan.
     """
     probed = {}                                     # the item size of the probed response, when probed
 
@@ -745,26 +746,28 @@ def check_memory(
         raw_width = feature_dim if feature_dim is not None else plan.feature_width
         if raw_width is not None:
             feature_width = _validate_positive_int(raw_width, 'feature_dim')
-        else:
-            # probe for the raw width; touch the benchmark's stimulus set only if
-            # the plan gave no probe input of its own
+        # The copy the benchmark makes of its largest part (a float64 layer in a band of products): the width
+        # of that part is the held width when the plan asks parts, else a probe of one layer at a time (also
+        # when the width is declared: a declared width is the whole answer, not one layer).
+        probes_one_layer = plan.part_copy_bytes is not None and plan.layers_per_pass is None
+        if raw_width is None or probes_one_layer:
+            # touch the benchmark's stimulus set only if the plan gave no probe input of its own
             probe_input = plan.probe_stimuli
             if callable(probe_input):           # the input this subject is shown
                 probe_input = probe_input(model)
             stim_fallback = (None if probe_input is not None
                              else _get_benchmark_stimulus_set(benchmark))
+        if raw_width is None:
             feature_width, detail = _probe_feature_dim(
                 model, benchmark, stim_fallback,
                 recording_target=plan.recording_target,
                 probe_stimuli=probe_input, layers_per_pass=plan.layers_per_pass, found=probed)
             if feature_width is None:
                 return f'not run: {detail}'  # probe failed; _probe_feature_dim already warned
-        # The copy the benchmark makes of its largest part (a float64 layer in a band of products): the width
-        # of that part is the probed width when the plan asks parts, else a probe of one layer at a time.
         part_width = None
         if plan.part_copy_bytes is not None:
             part_width = feature_width
-            if plan.layers_per_pass is None and raw_width is None:
+            if probes_one_layer:
                 part_width, _ = _probe_feature_dim(
                     model, benchmark, stim_fallback, recording_target=plan.recording_target,
                     probe_stimuli=probe_input, layers_per_pass=1)

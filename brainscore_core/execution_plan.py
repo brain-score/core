@@ -62,7 +62,9 @@ class ExecutionPlan:
       AFTER row expansion (video -> per-TR frames) or filtering (relevant-event
       IDs), and INCLUDING temporal multiplicity (S clips x T bins -> S*T). Fully
       benchmark-known; this is what ``len(stimulus_set)`` gets wrong.
-    - ``feature_width``: per-row RAW recording width. Optional — the ONE
+    - ``feature_width``: per-row RAW recording width: the neuroids of the largest
+      answer the benchmark holds at one time (the whole answer; one part with
+      ``layers_per_pass``), the width a probe measures. Optional — the ONE
       model-dependent quantity, and stimulus-invariant, so leave it None and the
       pre-flight probes for it (using ``recording_target`` / ``probe_stimuli``
       below). Declare it (or pass ``feature_dim`` to check_memory) to skip probing.
@@ -95,7 +97,7 @@ class ExecutionPlan:
       made. A value other than the default 4 is the plan's own statement and is never replaced.
     - ``layers_per_pass``: the benchmark asks its neural answer in parts of at most
       this many layers and holds one part at a time (``Session(layers_per_pass=...)``).
-      The probe then takes the width of the largest part, not of the whole answer.
+      The width (probed or declared) is then that of the largest part, not of the whole answer.
       None (default): the benchmark holds the whole answer.
     - ``data_bytes``: bytes of the benchmark's own arrays held while it records and fits (its
       targets, the data of the participants it keeps, a fixed work array), added to those peaks.
