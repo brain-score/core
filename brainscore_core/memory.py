@@ -27,6 +27,7 @@ brainscore_core stays free of heavy dependencies -- torch is optional.
 """
 
 import logging
+import math
 import warnings
 from pathlib import Path
 from typing import Optional
@@ -473,8 +474,9 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
     one time: the whole answer, or with ``layers_per_pass`` the largest part (the probe then asks the answer
     in parts, as the run does, and keeps no part: a source that keeps no history).
 
-    ``found`` (a dict, optional) receives ``probed`` (True) and ``itemsize``: the bytes of one value of the
-    response of the probe that gave the width (4 for float32, 2 for a half-precision model).
+    ``found`` (a dict, optional) receives ``probed`` (True), ``per_neuroid`` (the values of one neuroid in one
+    presentation: its time bins) and ``itemsize``: the bytes of one value of the response of the probe that
+    gave the width (4 for float32, 2 for a half-precision model).
 
     Returns (n_features, region_used), or (None, reason) when no region yields a
     readable width: the check then makes no estimate, says so in one warning line
@@ -527,6 +529,9 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
             dtype = getattr(result, 'dtype', None)
             if found is not None:
                 found['probed'] = True
+                # the values of one neuroid in one presentation (its time bins): the held response holds them all
+                values = math.prod(int(n) for n in shape)
+                found['per_neuroid'] = max(1, values // (width * max(1, _presentations(result))))
                 if getattr(dtype, 'kind', None) in ('f', 'i', 'u', 'c'):
                     found['itemsize'] = int(dtype.itemsize)     # of the probe that gave the width
             return width, region
@@ -565,6 +570,12 @@ def _neuroid_size(payload) -> int:
         return int(sizes['neuroid'])
     shape = getattr(payload, 'shape', ())
     return int(shape[-1]) if len(shape) else 0
+
+
+def _presentations(payload) -> int:
+    """The count of presentations of a neural answer: its ``presentation`` axis, else the first axis."""
+    sizes = getattr(payload, 'sizes', None)
+    return int(sizes['presentation']) if sizes is not None and 'presentation' in sizes else int(payload.shape[0])
 
 
 def _held_item_size(probed: Optional[int], declared: int, states_copies: bool) -> int:
@@ -656,7 +667,8 @@ def check_memory(
     :param feature_dim: optional explicit raw feature width (positive int): the neuroids of the
         largest answer the benchmark holds at one time (one part when the plan states
         ``layers_per_pass``), as a probe measures it. Fills the raw width whether or not a
-        plan is declared — it does NOT disable a plan.
+        plan is declared — it does NOT disable a plan. A declared width skips the probe: the
+        estimate counts the plan's ``activation_dtype_bytes`` (default 4) per value and one time bin.
     """
     probed = {}                                     # the item size of the probed response, when probed
 
@@ -738,10 +750,10 @@ def check_memory(
 
     n_targets = _get_n_targets(benchmark)
 
-    # Extraction: the held activation matrix (float32 on host). The transient factor
+    # Extraction: the held activation matrix (presentations x neuroids x time bins, on host). The transient factor
     # is a coarse scalar on the held matrix and is NOT an upper bound (a wide-input
     # video model spikes above output width) — heuristic, on both paths.
-    held_activations = n_presentations * feature_width * dtype_bytes
+    held_activations = n_presentations * feature_width * probed.get('per_neuroid', 1) * dtype_bytes
     extraction_transient = int(held_activations * EXTRACTION_TRANSIENT_FACTOR)
 
     # Metric workspace (float64 inside sklearn, with an allocator slack factor —

@@ -144,12 +144,11 @@ def test_the_new_fields_are_counts_of_bytes(fields):
         ExecutionPlan(n_extraction_presentations=1, **fields)
 
 
-@pytest.mark.parametrize('layers_per_pass, width', [(None, 5), (1, 3)])
-def test_the_probe_reads_the_neuroids_when_the_time_bins_are_the_last_axis(layers_per_pass, width):
-    # 5 neuroids in 2 layers, 2 time bins last: the width is the neuroids with and without parts, never 2.
-    found, _ = memory._probe_feature_dim(Layered(time_bins=2), None, None, recording_target='cortex',
-                                         probe_stimuli=_stimuli(), layers_per_pass=layers_per_pass)
-    assert found == width
+@pytest.mark.parametrize('layers_per_pass, held', [(None, 40.0), (1, 24.0)])
+def test_the_held_response_counts_the_time_bins_of_each_neuroid(layers_per_pass, held, caplog):
+    # 5 neuroids in 2 layers (the widest 3), 2 time bins as the last axis: 10^9 x neuroids x 2 bins x 4 bytes.
+    _, line = _estimate(Layered(time_bins=2), _benchmark(layers_per_pass=layers_per_pass), caplog)
+    assert f'held activations: {held} GB' in line
 
 
 def test_a_declared_width_with_parts_is_the_width_of_one_part_as_a_probe_finds_it(caplog):

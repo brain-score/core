@@ -67,7 +67,8 @@ class ExecutionPlan:
       ``layers_per_pass``), the width a probe measures. Optional — the ONE
       model-dependent quantity, and stimulus-invariant, so leave it None and the
       pre-flight probes for it (using ``recording_target`` / ``probe_stimuli``
-      below). Declare it (or pass ``feature_dim`` to check_memory) to skip probing.
+      below). Declare it (or pass ``feature_dim`` to check_memory) to skip probing; the
+      estimate then counts ``activation_dtype_bytes`` per value and one time bin.
     - ``metric_observations``: rows the metric actually fits over, AFTER any
       per-run sample exclusions / aggregation. Defaults to
       ``n_extraction_presentations``; declare it when they genuinely differ.
