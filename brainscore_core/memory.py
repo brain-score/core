@@ -27,8 +27,6 @@ brainscore_core stays free of heavy dependencies -- torch is optional.
 """
 
 import logging
-import resource
-import sys
 import warnings
 from pathlib import Path
 from typing import Optional
@@ -47,24 +45,6 @@ class MemoryError(Exception):
     """
 
 
-def get_available_memory() -> int:
-    """
-    Returns available memory in bytes. Cross-platform.
-
-    - NVIDIA GPU: uses torch.cuda.mem_get_info()
-    - Apple Silicon MPS and CPU only: the host memory, as ``get_host_available_memory`` reads it (MPS
-      shares unified memory), so a control group's limit counts here too
-    """
-    try:
-        import torch
-        if torch.cuda.is_available():
-            free, total = torch.cuda.mem_get_info()
-            return free
-    except ImportError:
-        pass
-    return get_host_available_memory()
-
-
 def get_host_available_memory() -> int:
     """Available HOST (system) RAM in bytes: the host's available memory (psutil), or less when the process
     runs in a control group with a memory limit (a container, an AWS Batch job): then the smaller of the two,
@@ -73,10 +53,8 @@ def get_host_available_memory() -> int:
 
     The extraction-plan estimate models host-side numpy/sklearn arrays (the
     activation matrix and the metric design matrix), so it must be compared
-    against host RAM — not GPU VRAM. ``get_available_memory`` returns free VRAM
-    when CUDA is present, which is the wrong budget for the host-side plan (and
-    the plan does NOT model the GPU forward-pass working set — that is a separate,
-    unmodeled OOM failure mode).
+    against host RAM — not GPU VRAM (the plan does NOT model the GPU forward-pass
+    working set — that is a separate, unmodeled OOM failure mode).
     """
     import psutil
     available = psutil.virtual_memory().available
@@ -162,47 +140,6 @@ def _room(folder: Path, limit_name: str, usage_name: str, inactive_name: str) ->
         pass
     working = max(0, usage - inactive)
     return max(0, limit - working), limit, working
-
-
-def get_peak_memory() -> int:
-    """
-    Returns peak memory usage in bytes since last reset.
-    Cross-platform.
-    """
-    try:
-        import torch
-        if torch.cuda.is_available():
-            return torch.cuda.max_memory_allocated()
-    except ImportError:
-        pass
-
-    import psutil
-    return psutil.Process().memory_info().rss
-
-
-def reset_peak_memory() -> None:
-    """Reset peak memory tracking."""
-    try:
-        import torch
-        if torch.cuda.is_available():
-            torch.cuda.reset_peak_memory_stats()
-    except ImportError:
-        pass
-
-
-def _get_peak_rss() -> int:
-    """Cross-platform peak RSS (high-water mark) in bytes.
-
-    Uses resource.getrusage which tracks the maximum RSS since process start.
-    This captures transient spikes that psutil.Process().memory_info().rss misses
-    (RSS is point-in-time, peak RSS is the all-time max).
-
-    Linux: ru_maxrss is in KB. macOS: ru_maxrss is in bytes.
-    """
-    maxrss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    if sys.platform == 'linux':
-        return maxrss * 1024
-    return maxrss
 
 
 def _detect_metric_category(benchmark) -> str:
@@ -674,7 +611,6 @@ def _get_n_presentations(benchmark, stimulus_set):
 def check_memory(
     model: 'Subject',
     benchmark,
-    safety_factor: Optional[float] = None,
     feature_dim: Optional[int] = None,
 ) -> str:
     """
@@ -717,7 +653,6 @@ def check_memory(
 
     :param model: the model to check
     :param benchmark: the benchmark to check against
-    :param safety_factor: unused, kept for API compatibility.
     :param feature_dim: optional explicit raw feature width (positive int): the neuroids of the
         largest answer the benchmark holds at one time (one part when the plan states
         ``layers_per_pass``), as a probe measures it. Fills the raw width whether or not a

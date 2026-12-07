@@ -6,9 +6,6 @@ from unittest.mock import patch, MagicMock
 
 from brainscore_core.memory import (
     MemoryError,
-    get_available_memory,
-    get_peak_memory,
-    reset_peak_memory,
     estimate_metric_memory,
     check_memory,
 )
@@ -143,39 +140,6 @@ def _mock_memory(baseline_rss, *_ignored, **_kw):
 
     with patch('psutil.Process', side_effect=mock_process):
         yield
-
-
-# ── get_available_memory ─────────────────────────────────────────────
-
-class TestGetAvailableMemory:
-
-    def test_returns_positive_int(self):
-        mem = get_available_memory()
-        assert isinstance(mem, int)
-        assert mem > 0
-
-    def test_falls_back_to_psutil_without_torch(self):
-        with patch.dict('sys.modules', {'torch': None}):
-            mem = get_available_memory()
-            assert mem > 0
-
-
-# ── get_peak_memory ──────────────────────────────────────────────────
-
-class TestGetPeakMemory:
-
-    def test_returns_nonnegative_int(self):
-        peak = get_peak_memory()
-        assert isinstance(peak, int)
-        assert peak >= 0
-
-
-# ── reset_peak_memory ────────────────────────────────────────────────
-
-class TestResetPeakMemory:
-
-    def test_does_not_error(self):
-        reset_peak_memory()  # should not raise
 
 
 # ── what estimate_metric_memory reads from a benchmark ──────────────

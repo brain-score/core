@@ -16,7 +16,7 @@ from .compatibility import (
     CompatibilityError, CompatibilityWarning, ExecutionNotFeasibleError, check_compatibility,
 )
 from .score_status import STATUS_NA, na_score
-from .memory import MemoryError, check_memory, get_available_memory
+from .memory import MemoryError, check_memory
 from . import io_catalog
 from .io_catalog import CatalogEntry
 from . import environment_check
