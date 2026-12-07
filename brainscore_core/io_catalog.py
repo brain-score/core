@@ -32,7 +32,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 import numpy as np
 
-from .streaming import StreamEvent, parse_channel
+from .streaming import PART_KEY, StreamEvent, parse_channel
 
 INPUT = "input"
 OUTPUT = "output"
@@ -510,7 +510,7 @@ _SEED = [
     CatalogEntry("neural", OUTPUT, "a subject answer on neural:<region>",
                  "(units,) or (units, time) activations packaged into a NeuroidAssembly",
                  "the wrapper at region_layer_map[region]",
-                 meta_keys=("signal_type", "layer", "neuroid_part"), expected_ndim=(1, 2),
+                 meta_keys=("signal_type", "layer", PART_KEY), expected_ndim=(1, 2),
                  addressing="address is a brain region present in region_layer_map",
                  materializers=("NeuroidAssembly",)),
     # --- outputs: behavior (a subject answer on behavior:<kind>) ---

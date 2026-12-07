@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from typing import Any, Callable, List, Optional, Sequence, Tuple, Union
 import numpy as np
 from ..contract import TaskContext
-from ..streaming import BEGIN, CONTROL_CHANNEL, Session, StreamEvent, parse_channel
+from ..streaming import BEGIN, CONTROL_CHANNEL, PART_KEY, Session, StreamEvent, parse_channel
 from ..events import StateChange
 from ..compatibility import ExecutionNotFeasibleError
 from .environment import EnvironmentSource, drive_environment_session
@@ -79,12 +79,12 @@ def drive_neural_session(
 def _respond_neural(session, outputs, t_ms, meta: dict) -> None:
     """Answer each ``(channel, region, output)``; an output that is an iterator gives the channel's answer in
     parts (``session.layers_per_pass``): each item ``(part, assembly)`` is answered as it comes, with
-    ``meta['neuroid_part'] = part``, and is not held while the next part is recorded."""
+    ``meta[PART_KEY] = part``, and is not held while the next part is recorded."""
     for channel, region, channel_output in outputs:
         own = {**meta, "record": region}
         if isinstance(channel_output, Iterator):
             for part, payload in channel_output:
-                session.respond(StreamEvent(channel, payload, t_ms, {**own, "neuroid_part": part}))
+                session.respond(StreamEvent(channel, payload, t_ms, {**own, PART_KEY: part}))
                 del payload
         else:
             session.respond(StreamEvent(channel, channel_output, t_ms, own))
