@@ -325,6 +325,20 @@ def test_one_event_answers_are_joined_with_equal_neuroids_or_refused():
         join_events('neural:cortex', rows + [other])
 
 
+@pytest.mark.parametrize('channel, metas, message', [
+    ('neural:cortex', [{'neuroid_part': 'early'}, {}], 'with meta'),                 # parted beside unparted
+    ('neural:cortex', [{}, {'neuroid_part': 'early'}], 'with meta'),
+    ('behavior:choice', [{'neuroid_part': 'early'}], 'not a neural channel'),        # a part on a behavior channel
+    ('neural:cortex', [{'neuroid_part': ''}], 'non-empty str'),                     # a bad part name
+    ('neural:cortex', [{'neuroid_part': 1}], 'non-empty str'),
+])
+def test_join_events_refuses_what_a_session_refuses(channel, metas, message):
+    from brainscore_core.streaming import join_events
+    events = [StreamEvent(channel, _layer([i], 'early', 3), None, meta) for i, meta in zip('ab', metas)]
+    with pytest.raises(ValueError, match=message):
+        join_events(channel, events)
+
+
 def test_a_raw_value_of_one_trial_is_a_row_of_one_neuroid():
     from brainscore_core.streaming import join_events
     joined = join_events('neural:IT', [StreamEvent('neural:IT', np.float32(v), None, {'stimulus_id': i})
