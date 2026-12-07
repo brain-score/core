@@ -696,7 +696,8 @@ def _check_not_mixed(channel: str, parted: bool, has_part: bool) -> None:
 def join_events(channel: str, events: list) -> Any:
     """The answers (``StreamEvent``s) of one ``neural`` or ``behavior`` channel as one assembly, as
     ``Session.collect`` joins them; for a caller that reads the events as they come (``observe``) and joins
-    them itself, for example one part at a time.
+    them itself, for example one part at a time. Every event must be on ``channel``. A behavior channel with a
+    format (``behavior:choice``) is refused: only ``Session.collect`` joins its checked and stored answers.
 
     Answers in parts (``meta[PART_KEY]``) are joined by ``_join_parts``. Other answers that are assemblies over
     ``presentation`` are joined along ``presentation``; a neural answer with ``join='exact'`` (equal coordinates on
@@ -708,6 +709,12 @@ def join_events(channel: str, events: list) -> Any:
     family, _ = parse_channel(channel)
     if family not in ('neural', 'behavior'):
         raise ValueError(f'join_events joins neural and behavior answers; got the channel {channel!r}.')
+    if _addressed_behavior(channel):
+        raise ValueError(f'{channel}: only Session.collect joins the answers of a behavior channel with a '
+                         'format, since the session checks and stores each answer in its schema.')
+    for event in events:
+        if event.channel != channel:
+            raise ValueError(f'join_events({channel!r}): an event is on the channel {event.channel!r}.')
     parts = [_part_of(channel, event) for event in events]      # the checks of a session, for a direct call
     if any(part is not None for part in parts):
         for part in parts:

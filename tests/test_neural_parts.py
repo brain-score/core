@@ -328,7 +328,7 @@ def test_one_event_answers_are_joined_with_equal_neuroids_or_refused():
 @pytest.mark.parametrize('channel, metas, message', [
     ('neural:cortex', [{'neuroid_part': 'early'}, {}], 'with meta'),                 # parted beside unparted
     ('neural:cortex', [{}, {'neuroid_part': 'early'}], 'with meta'),
-    ('behavior:choice', [{'neuroid_part': 'early'}], 'not a neural channel'),        # a part on a behavior channel
+    ('behavior', [{'neuroid_part': 'early'}], 'not a neural channel'),        # a part on a behavior channel
     ('neural:cortex', [{'neuroid_part': ''}], 'non-empty str'),                     # a bad part name
     ('neural:cortex', [{'neuroid_part': 1}], 'non-empty str'),
 ])
@@ -337,6 +337,22 @@ def test_join_events_refuses_what_a_session_refuses(channel, metas, message):
     events = [StreamEvent(channel, _layer([i], 'early', 3), None, meta) for i, meta in zip('ab', metas)]
     with pytest.raises(ValueError, match=message):
         join_events(channel, events)
+
+
+@pytest.mark.parametrize('channel', ['behavior:choice', 'behavior:text', 'behavior:rating'])
+def test_join_events_refuses_a_behavior_channel_with_a_format(channel):
+    from brainscore_core.streaming import join_events
+    events = [StreamEvent(channel, value, None, {'stimulus_id': i}) for i, value in (('a', 'cat'), ('b', 'dog'))]
+    with pytest.raises(ValueError, match='collect'):
+        join_events(channel, events)
+
+
+def test_join_events_refuses_an_event_of_another_channel():
+    from brainscore_core.streaming import PART_KEY, join_events
+    events = [StreamEvent('neural:V1', _layer(['a'], 'early', 3), None, {PART_KEY: 'early'}),
+              StreamEvent('neural:IT', _layer(['a'], 'late', 2), None, {PART_KEY: 'late'})]
+    with pytest.raises(ValueError, match='neural:IT'):
+        join_events('neural:V1', events)
 
 
 def test_a_raw_value_of_one_trial_is_a_row_of_one_neuroid():
