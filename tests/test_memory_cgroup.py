@@ -97,3 +97,13 @@ def test_the_messages_are_as_before_with_no_limit(monkeypatch, caplog):
         'Available host RAM: 0.8 GB. This APPROXIMATE estimate' in refusal
     assert 'control group' not in refusal and 'control group' not in estimate
     assert 'utilization). ' in estimate
+
+
+def test_the_available_memory_without_cuda_counts_the_control_group_limit(tmp_path, monkeypatch):
+    try:
+        import torch
+        monkeypatch.setattr(torch.cuda, 'is_available', lambda: False)
+    except ImportError:
+        pass
+    _tree(tmp_path, monkeypatch, '0::/job', {'job/memory.max': str(LIMIT), 'job/memory.current': str(2 ** 20)})
+    assert memory.get_available_memory() == memory.get_host_available_memory() == LIMIT - 2 ** 20

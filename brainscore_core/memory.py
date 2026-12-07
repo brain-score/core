@@ -52,22 +52,17 @@ def get_available_memory() -> int:
     Returns available memory in bytes. Cross-platform.
 
     - NVIDIA GPU: uses torch.cuda.mem_get_info()
-    - Apple Silicon MPS: uses psutil (MPS shares unified memory)
-    - CPU only: uses psutil
+    - Apple Silicon MPS and CPU only: the host memory, as ``get_host_available_memory`` reads it (MPS
+      shares unified memory), so a control group's limit counts here too
     """
     try:
         import torch
         if torch.cuda.is_available():
             free, total = torch.cuda.mem_get_info()
             return free
-        if hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
-            import psutil
-            return psutil.virtual_memory().available
     except ImportError:
         pass
-
-    import psutil
-    return psutil.virtual_memory().available
+    return get_host_available_memory()
 
 
 def get_host_available_memory() -> int:
