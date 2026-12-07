@@ -742,10 +742,12 @@ def check_memory(
         if raw_width is not None:
             feature_width = _validate_positive_int(raw_width, 'feature_dim')
         # The copy the benchmark makes of its largest part (a float64 layer in a band of products): the width
-        # of that part is the held width when the plan asks parts, else a probe of one layer at a time (also
-        # when the width is declared: a declared width is the whole answer, not one layer).
-        probes_one_layer = plan.part_copy_bytes is not None and plan.layers_per_pass is None
-        if raw_width is None or probes_one_layer:
+        # of that part is the held width when the plan asks parts; without parts, a probe of one layer at a
+        # time, or the declared width when one is declared (a declared width skips every probe: the whole
+        # answer, an upper bound of one layer).
+        probes_one_layer = (plan.part_copy_bytes is not None and plan.layers_per_pass is None
+                            and raw_width is None)
+        if raw_width is None:
             # touch the benchmark's stimulus set only if the plan gave no probe input of its own
             probe_input = plan.probe_stimuli
             if callable(probe_input):           # the input this subject is shown
@@ -765,7 +767,7 @@ def check_memory(
             if probes_one_layer:
                 part_width, _ = _probe_feature_dim(
                     model, benchmark, stim_fallback, recording_target=plan.recording_target,
-                    probe_stimuli=probe_input, layers_per_pass=1)
+                    probe_stimuli=probe_input, layers_per_pass=1, found=probed)
                 part_width = part_width or feature_width
         metric_obs = plan.resolved_metric_observations
         metric_fw = plan.resolved_metric_feature_width(feature_width)
