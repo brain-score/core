@@ -299,3 +299,25 @@ def test_parts_without_the_setting_are_recorded_and_no_part_count_without_a_neur
         session.respond(StreamEvent('behavior', 'cat', None, {}))
     attrs = measures.execution_attrs(record)
     assert attrs['layers_per_pass'] == 1 and 'neuroid_parts' not in attrs
+
+
+def test_a_numpy_integer_is_a_count_of_layers_in_the_session_and_in_the_plan():
+    from brainscore_core.execution_plan import ExecutionPlan
+    assert Session([], ['neural:cortex'], layers_per_pass=np.int64(2)).layers_per_pass == 2
+    assert ExecutionPlan(n_extraction_presentations=1, layers_per_pass=np.int64(2)).layers_per_pass == 2
+
+
+def test_the_streaming_driver_answers_a_runner_s_parts_as_the_table_driver_does():
+    from brainscore_core.streaming_helpers import drive_neural_session_streaming
+
+    class Streaming(LayeredSubject):
+        def participate(self, session):
+            def runner(stimuli, *_):
+                ids = list(stimuli['stimulus_id'])
+                return {'neural:cortex': iter([(n, _layer(ids, n, w)) for n, w in LAYERS.items()])}
+            drive_neural_session_streaming(self, session, channel_runner=runner)
+    session = stimulus_session(_stimuli(), ['neural:cortex'], streaming=True, layers_per_pass=1)
+    Streaming().participate(session)
+    assert [event.meta['neuroid_part'] for event in session.emitted] == ['early', 'late'] * 3
+    joined = session.collect('neural:cortex')
+    assert joined.sizes == {'presentation': 3, 'neuroid': 5} and list(joined['stimulus_id'].values) == ['a', 'b', 'c']

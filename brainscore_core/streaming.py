@@ -6,6 +6,7 @@ import re
 from typing import Any, Callable, Iterable, Iterator, Mapping, Optional
 
 from brainscore_core._evaluation.measures import note_response
+from brainscore_core.execution_plan import _positive_int
 
 
 _FAMILY_RE = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -283,10 +284,8 @@ class Session(Source):
         # A measurement setting, as time_bins: answer a neural channel in parts of at most this many
         # layers (meta['neuroid_part']), so that a caller that reads the parts as they come holds one
         # part at a time. None (the default): one answer. A subject may answer in one event anyway.
-        if layers_per_pass is not None and (isinstance(layers_per_pass, bool)
-                                            or not isinstance(layers_per_pass, int) or layers_per_pass < 1):
-            raise ValueError(f'layers_per_pass must be a positive int or None; got {layers_per_pass!r}.')
-        self.layers_per_pass = layers_per_pass
+        # The one check of ExecutionPlan.layers_per_pass too (a NumPy integer is an integer).
+        self.layers_per_pass = None if layers_per_pass is None else _positive_int(layers_per_pass, 'layers_per_pass')
         # Per-measurement settings a legacy facade attaches (trial count, variance
         # request, recording type, legacy text). None when the session has none.
         self.settings = settings
