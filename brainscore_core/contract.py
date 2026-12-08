@@ -83,7 +83,6 @@ class TaskContext:
     subject (a tool that hooks its network) is not undone for the fit.
     """
     task_type: Optional[str] = None
-    label_set: Optional[List[str]] = None
     fitting_stimuli: Optional[Any] = None
     instruction: Optional[str] = None
     metadata: Dict[str, Any] = field(default_factory=dict)
@@ -108,9 +107,6 @@ class TaskContext:
                 self.task_type = kind
             elif self.task_type != kind:
                 raise ValueError(f'task_type {self.task_type!r} contradicts a {type(self.response).__name__} response')
-            if (kind == 'choice' and self.label_set is None
-                    and not isinstance(self.response.labels, str)):
-                self.label_set = list(self.response.labels)
             if kind == 'choice' and self.response.verbatim and (self.instruction or '').strip():
                 raise ValueError('A verbatim response shows the stimulus text exactly as given; '
                                  'remove the instruction or put it in the text.')

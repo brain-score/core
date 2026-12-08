@@ -86,7 +86,7 @@ def test_a_neural_response_without_an_input_event_carries_no_time():
 
 def test_behavior_with_a_task_carries_the_task_and_presents_only_the_table():
     stimuli = _table()
-    task = TaskContext(task_type='probabilities', label_set=['a', 'b'],
+    task = TaskContext(task_type='probabilities',
                        fitting_stimuli=_table(2), instruction='Pick one')
     session = stimulus_session(stimuli, ['behavior'], task)
     assert session.outputs == ('behavior',)
@@ -100,7 +100,7 @@ def test_behavior_with_a_task_carries_the_task_and_presents_only_the_table():
 
 
 def test_behavior_and_neural_together_mark_each_row_as_one_trial():
-    task = TaskContext(task_type='probabilities', label_set=['a', 'b'])
+    task = TaskContext(task_type='probabilities')
     session = stimulus_session(_table(2), ['behavior', 'neural:IT'], task)
     assert session.outputs == ('behavior', 'neural:IT')
     assert session.one_answer_per_trial is True
@@ -120,7 +120,7 @@ def test_streaming_makes_one_row_at_a_time_for_any_outputs(outputs):
             yield row
 
     stimuli.iterrows = counting_rows
-    task = TaskContext(task_type='probabilities', label_set=['a', 'b'])
+    task = TaskContext(task_type='probabilities')
     session = stimulus_session(stimuli, outputs, task, streaming=True)
     assert pulled == [], 'building the session read the table'
     assert session.streaming is True and session.task is task
@@ -132,7 +132,7 @@ def test_streaming_makes_one_row_at_a_time_for_any_outputs(outputs):
 
 
 def test_streaming_behavior_answers_each_trial_after_one_task_setup():
-    task = TaskContext(task_type='probabilities', label_set=['a', 'b'])
+    task = TaskContext(task_type='probabilities')
     session = stimulus_session(_table(3), ['behavior'], task, streaming=True)
     subject = _Typed()
     drive_behavior_session_streaming(subject, session)
@@ -224,7 +224,7 @@ def test_a_subject_that_declares_the_family_receives_the_change():
 def test_behavioral_response_sends_the_rows_and_keeps_the_instruction_on_the_task():
     from brainscore_core.contract import Subject
     from brainscore_core.streaming_helpers import behavioral_response
-    task = TaskContext(task_type='probabilities', label_set=['a', 'b'], instruction='Pick one',
+    task = TaskContext(task_type='probabilities', instruction='Pick one',
                        fitting_stimuli=_table(2))
 
     class _Reader(Subject):

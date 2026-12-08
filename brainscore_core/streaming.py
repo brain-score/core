@@ -262,11 +262,11 @@ class Session(Source):
     terminal step. Runners must not accept an incomplete session as a measurement.
     """
     context_fields = ('outputs', 'stimuli', 'task',
-                      'time_bins', 'layers_per_pass', 'streaming', 'settings')
+                      'time_bins', 'layers_per_pass', 'streaming', '_settings')
 
     def __init__(self, source: Any, outputs: Optional[Iterable[str]] = None,
                  task: Any = None, *, stimuli: Any = None, time_bins: Any = None,
-                 layers_per_pass: Optional[int] = None, settings: Any = None) -> None:
+                 layers_per_pass: Optional[int] = None) -> None:
         self.source = source if isinstance(source, Source) else FixedSource(source)
         self.outputs: Optional[tuple[str, ...]] = None
         if outputs is not None:
@@ -292,9 +292,9 @@ class Session(Source):
         # part at a time. None (the default): one answer. A subject may answer in one event anyway.
         # The one check of ExecutionPlan.layers_per_pass too (a NumPy integer is an integer).
         self.layers_per_pass = None if layers_per_pass is None else _positive_int(layers_per_pass, 'layers_per_pass')
-        # Per-measurement settings a legacy facade attaches (trial count, variance
-        # request, recording type, legacy text). None when the session has none.
-        self.settings = settings
+        # Per-measurement settings the legacy facade sets on its own session (trial count, variance
+        # request, recording type, legacy text); read by measurement_settings. None when it has none.
+        self._settings = None
         # The state changes the subject received and has not answered yet; each
         # perturbation response is read against its own request.
         self._pending_changes: list = []

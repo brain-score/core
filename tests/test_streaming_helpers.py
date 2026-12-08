@@ -273,7 +273,6 @@ def _behavior_context(fitting_stimuli, scoring_stimuli):
     return TaskContext(
         task_type="probabilities",
         fitting_stimuli=fitting_stimuli,
-        label_set=["cat", "dog"],
         instruction="Choose the animal",
         metadata={"stimulus_set": scoring_stimuli},
     )
@@ -320,7 +319,6 @@ def test_behavioral_response_falls_back_for_non_native_subject():
     subject = _SyntheticSubject(expected)
     context = TaskContext(
         task_type="probabilities",
-        label_set=["cat", "dog"],
     )
 
     scored = behavioral_response(subject, scoring, context)
@@ -671,7 +669,7 @@ class TestPublicSessionHelpers:
         from brainscore_core.session_drivers import drive_neural_session
         subject = _TypedSubject()
         session = stimulus_session(_stimulus_set(), ['neural:IT'])
-        session.settings = {'require_variance': True, 'number_of_trials': 3}
+        session._settings = {'require_variance': True, 'number_of_trials': 3}
         with pytest.raises(ExecutionNotFeasibleError, match='number_of_trials=3'):
             drive_neural_session(subject, session)
         assert subject.calls == []
@@ -680,7 +678,7 @@ class TestPublicSessionHelpers:
     def test_drive_behavior_session_starts_task_once_and_scores_the_task_table(self):
         from brainscore_core.session_drivers import drive_behavior_session
         scored = _stimulus_set()
-        context = TaskContext(task_type='probabilities', label_set=['a', 'b'],
+        context = TaskContext(task_type='probabilities',
                               fitting_stimuli=_stimulus_set(),
                               metadata={'stimulus_set': scored})
         output = BehavioralAssembly(
@@ -702,7 +700,7 @@ class TestPublicSessionHelpers:
         context = TaskContext(task_type='probabilities')
         subject = _TypedSubject()
         session = stimulus_session(_stimulus_set(), ['behavior'], context)
-        session.settings = {'require_variance': True}
+        session._settings = {'require_variance': True}
         with pytest.raises(ExecutionNotFeasibleError, match='trial-to-trial variance'):
             drive_behavior_session(subject, session)
         assert subject.calls == []

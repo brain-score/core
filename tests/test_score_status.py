@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 import brainscore_core
-from brainscore_core import STATUS_NA, na_score
+from brainscore_core.score_status import STATUS_NA, na_score
 from brainscore_core.compatibility import CompatibilityError, check_compatibility
 from brainscore_core.contract import Subject
 from brainscore_core.metrics import Score

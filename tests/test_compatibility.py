@@ -44,12 +44,10 @@ class FakeModel(TypedSubject):
 class FakeBenchmark:
 
     def __init__(self, identifier='test-bench', required_modalities=None,
-                 available_modalities=None, accepted_modalities=None, region=None):
+                 accepted_modalities=None, region=None):
         self.identifier = identifier
         if required_modalities is not None:
             self.required_modalities = required_modalities
-        if available_modalities is not None:
-            self.available_modalities = available_modalities
         if accepted_modalities is not None:
             self.accepted_modalities = accepted_modalities
         if region is not None:
@@ -198,42 +196,6 @@ class TestVisualFormsAreSeparateChannels:
         with pytest.raises(ValueError, match="names its form"):
             check_compatibility(FakeModel(in_channels={'vision:image'}), bench)
 
-
-# ── Deprecated benchmark.available_modalities ────────────────────────
-
-class TestDeprecatedBenchmarkAvailableModalities:
-    """Benchmark-side available_modalities is deprecated.
-    Setting it emits a DeprecationWarning and otherwise no longer affects
-    compatibility (the benchmark's *required* set is now its full input
-    format declaration)."""
-
-    def test_setting_available_emits_deprecation_warning(self):
-        model = FakeModel(in_channels={'vision:image', 'audio'})
-        bench = FakeBenchmark(
-            required_modalities={'vision'},
-            available_modalities={'audio'},
-        )
-        with pytest.warns(DeprecationWarning, match="available_modalities.*deprecated"):
-            check_compatibility(model, bench)
-
-    def test_redundant_available_no_warning(self):
-        """available_modalities matching required is not a multi-input claim;
-        no deprecation warning needed."""
-        model = FakeModel(in_channels={'vision:image'})
-        bench = FakeBenchmark(
-            required_modalities={'vision'},
-            available_modalities={'vision'},
-        )
-        with warnings.catch_warnings():
-            warnings.simplefilter('error')
-            check_compatibility(model, bench)  # no warning
-
-    def test_warning_fires_before_the_compatibility_error(self):
-        """An incompatible pair still shows the maintainer the deprecation."""
-        bench = FakeBenchmark(required_modalities={'vision'}, available_modalities={'audio'})
-        with pytest.warns(DeprecationWarning, match="available_modalities.*deprecated"):
-            with pytest.raises(CompatibilityError):
-                check_compatibility(FakeModel(in_channels={'text'}), bench)
 
 # ── Region mapping ──────────────────────────────────────────────────
 

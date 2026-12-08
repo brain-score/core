@@ -196,7 +196,7 @@ def _stamp(subject, measures):
 
 def test_a_subject_without_brainscore_model_gets_its_record_on_the_score():
     subject = _Answerer(REPLY)
-    task = TaskContext(task_type='probabilities', label_set=['cat', 'dog'],
+    task = TaskContext(task_type='probabilities',
                        instruction='Which animal?')
     with record_measures() as measures:
         behavioral_response(subject, _stimuli(), task)
@@ -228,7 +228,7 @@ def test_two_records_are_both_on_the_score_once_each():
         for record in (REPLY, LIKELIHOOD, REPLY):
             subject.record = record
             behavioral_response(subject, _stimuli(), TaskContext(
-                task_type='probabilities', label_set=['cat', 'dog']))
+                task_type='probabilities'))
     score = _stamp(subject, measures)
 
     assert sorted(score.attrs['response'], key=repr) == sorted([REPLY, LIKELIHOOD], key=repr)
@@ -245,14 +245,14 @@ def test_an_answer_without_a_record_adds_nothing():
     subject = _Answerer(None)
     with record_measures() as measures:
         behavioral_response(subject, _stimuli(), TaskContext(
-            task_type='probabilities', label_set=['cat', 'dog']))
+            task_type='probabilities'))
 
     assert measures.responses == ()
 
 
 def test_records_outside_a_run_are_not_recorded():
     subject = _Answerer(REPLY)
-    task = TaskContext(task_type='probabilities', label_set=['cat', 'dog'])
+    task = TaskContext(task_type='probabilities')
     behavioral_response(subject, _stimuli(), task)            # no run open: nothing kept
     with record_measures() as measures:
         pass
@@ -304,7 +304,7 @@ def test_an_addressed_channel_refuses_answers_with_different_records():
 
 def test_an_inner_score_passes_its_records_to_the_outer_score():
     subject = _Answerer(REPLY)
-    task = TaskContext(task_type='probabilities', label_set=['cat', 'dog'])
+    task = TaskContext(task_type='probabilities')
     with record_measures() as outer:
         with record_measures() as inner:      # an inner score() call
             behavioral_response(subject, _stimuli(), task)
@@ -317,7 +317,7 @@ def test_a_failed_inner_run_passes_nothing_to_the_outer_record():
     """Only a successful inner score reaches the outer result, so only its
     records are passed on; the outer record is restored either way."""
     subject = _Answerer(REPLY)
-    task = TaskContext(task_type='probabilities', label_set=['cat', 'dog'])
+    task = TaskContext(task_type='probabilities')
     with record_measures() as outer:
         with pytest.raises(RuntimeError):
             with record_measures():
@@ -357,7 +357,7 @@ def test_a_score_with_records_survives_pickling():
     subject = _Answerer(LIKELIHOOD)
     with record_measures() as measures:
         behavioral_response(subject, _stimuli(), TaskContext(
-            task_type='probabilities', label_set=['cat', 'dog']))
+            task_type='probabilities'))
     score = pickle.loads(pickle.dumps(_stamp(subject, measures)))
 
     assert score.attrs['response'] == (LIKELIHOOD,)

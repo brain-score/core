@@ -37,9 +37,6 @@ channels of ``required_modalities`` plus ``accepted_modalities``. A benchmark wi
 input channels is rejected. Requested
 outputs are ``requested_output_channels`` when declared, otherwise
 ``neural:<region>`` for a benchmark with a ``region``.
-
-Benchmarks that still set ``available_modalities`` emit a
-``DeprecationWarning`` directing the maintainer to register separate variants.
 """
 
 import warnings
@@ -497,27 +494,6 @@ def _benchmark_identifier(benchmark) -> str:
 def check_compatibility(model: Subject, benchmark) -> CompatibilityMatch:
     """Fast pre-flight check; returns the match or raises CompatibilityError.
 
-    One rule for every subject (see the module docstring). Emits a
-    :class:`DeprecationWarning` if the benchmark still sets the deprecated
-    ``available_modalities`` field, before any compatibility error.
+    One rule for every subject (see the module docstring).
     """
-    bench_required: Set[str] = {canonical_modality(m)
-                                for m in getattr(benchmark, 'required_modalities', set())}
-    bench_available_attr = getattr(benchmark, 'available_modalities', None)
-    if bench_available_attr is not None:
-        bench_available: Set[str] = {canonical_modality(m) for m in bench_available_attr}
-        # Only warn if it adds something beyond required (otherwise it is a
-        # redundant declaration, not a multi-input claim).
-        if bench_available - bench_required:
-            warnings.warn(
-                f"Benchmark '{_benchmark_identifier(benchmark)}' sets "
-                f"`available_modalities={bench_available}`, which is deprecated. "
-                f"Declare the benchmark's inputs in `required_input_channels` (or keep "
-                f"its stimuli as `stimulus_set`), and register each other input form "
-                f"as a separate benchmark variant.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-
-    match = check_channel_compatibility(model, benchmark)
-    return match
+    return check_channel_compatibility(model, benchmark)

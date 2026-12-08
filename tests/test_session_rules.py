@@ -82,7 +82,7 @@ class _Recorder(Subject):
 # Rule 5.5: the task a subject sees shows only the inputs it takes in.
 
 def test_an_undeclared_instruction_does_not_reach_the_subject():
-    task = TaskContext(task_type='probabilities', label_set=['a', 'b'], instruction='Pick one')
+    task = TaskContext(task_type='probabilities', instruction='Pick one')
     subject = _Reader()
     subject.participate(stimulus_session(_table(), ['behavior'], task))
     assert not subject.task.instruction
@@ -95,14 +95,14 @@ def test_a_repeated_declaration_does_not_restore_the_instruction():
             session.declare_inputs(self.in_channels | {'instruction'})
             super().participate(session)
 
-    task = TaskContext(task_type='probabilities', label_set=['a', 'b'], instruction='Pick one')
+    task = TaskContext(task_type='probabilities', instruction='Pick one')
     subject = DeclaresAgain()
     subject.participate(stimulus_session(_table(), ['behavior'], task))
     assert not subject.task.instruction
 
 
 def test_a_declared_instruction_reaches_the_subject():
-    task = TaskContext(task_type='probabilities', label_set=['a', 'b'], instruction='Pick one')
+    task = TaskContext(task_type='probabilities', instruction='Pick one')
     subject = _Reader()
     subject.in_channels = {'text', 'instruction'}
     subject.participate(stimulus_session(_table(), ['behavior'], task))
@@ -175,8 +175,8 @@ def test_an_end_signal_with_a_known_reason_passes():
 @pytest.mark.parametrize('streaming', [False, True])
 def test_a_variance_request_is_refused_before_compute(streaming):
     subject = _Recorder()
-    session = stimulus_session(_table(), ['neural:IT'], settings={'require_variance': True},
-                               streaming=streaming)
+    session = stimulus_session(_table(), ['neural:IT'], streaming=streaming)
+    session._settings = {'require_variance': True}     # as the legacy facade sets it
     with pytest.raises(ExecutionNotFeasibleError):
         subject.participate(session)
     assert subject.passes == 0
@@ -260,8 +260,7 @@ def test_the_behavior_helper_refuses_a_subject_without_the_first_format(declared
 def test_the_behavior_helper_keeps_bare_behavior_for_a_task_without_a_response():
     subject = _Reader()
     with pytest.raises(ValueError):
-        behavioral_response(subject, _table(), TaskContext(task_type='probabilities',
-                                                           label_set=['a', 'b']))
+        behavioral_response(subject, _table(), TaskContext(task_type='probabilities'))
     assert subject.outputs == ('behavior',)
 
 

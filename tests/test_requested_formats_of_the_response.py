@@ -71,7 +71,7 @@ def test_formats_the_response_names_bare_behavior_and_other_families_are_allowed
 
 @pytest.mark.parametrize('builder', ['Session', 'stimulus_session'])
 @pytest.mark.parametrize('task', [None, TaskContext(task_type='passive'),
-                                  TaskContext(task_type='probabilities', label_set=['cat', 'dog'])],
+                                  TaskContext(task_type='probabilities')],
                          ids=['no task', 'passive', 'legacy'])
 def test_a_task_without_a_response_is_not_checked(builder, task):
     outputs = ['behavior:rating', 'behavior:choice', 'behavior:rt']

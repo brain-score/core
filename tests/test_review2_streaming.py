@@ -74,8 +74,8 @@ def test_streaming_behavior_selects_rows_by_position():
 @pytest.mark.parametrize('streaming', [False, True])
 def test_variance_request_is_refused_before_task_setup(streaming):
     task = TaskContext(task_type='passive')
-    session = stimulus_session(_table([0, 1], ['a', 'b']), ['behavior'], task, streaming=streaming,
-                               settings={'require_variance': True, 'number_of_trials': 3})
+    session = stimulus_session(_table([0, 1], ['a', 'b']), ['behavior'], task, streaming=streaming)
+    session._settings = {'require_variance': True, 'number_of_trials': 3}     # as the legacy facade sets it
     subject = _Subject()
     with pytest.raises(ExecutionNotFeasibleError, match='variance'):
         drive_typed_session(subject, session)

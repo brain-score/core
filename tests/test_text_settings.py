@@ -45,7 +45,7 @@ def test_a_plain_choice_is_unchanged():
     assert choice.channels == ('behavior:choice', 'behavior:probabilities',
                                'behavior:log_probabilities')
     assert choice.directive() == 'Answer with exactly one of: a, b.'
-    assert TaskContext(response=choice).label_set == ['a', 'b']
+    assert not hasattr(TaskContext(response=choice), 'label_set')
 
 
 def test_a_choice_names_its_formats_and_has_no_probabilities_switch():
@@ -61,7 +61,7 @@ def test_options_from_a_column_become_the_rows_labels():
     assert choice.channels == ('behavior:choice', 'behavior:probabilities',
                                'behavior:log_probabilities')
     task = TaskContext(response=choice)
-    assert task.label_set is None
+    assert not hasattr(task, 'label_set')
     prompt = trial_prompt(task, {'stimulus_id': 'a', 'text': 'the cat', 'options': ('sat', 'ran')})
     # Raw text: the text exactly as given, no directive.
     assert prompt.parts == (('text', 'the cat'),)

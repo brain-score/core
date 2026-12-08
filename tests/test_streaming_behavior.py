@@ -35,6 +35,7 @@ class _Session:
         self.streaming = streaming
         self.outputs = ('behavior',)
         self.emitted = []
+        self._settings = None       # no measurement settings, as a session without a legacy facade
 
     def next_input(self):
         return None

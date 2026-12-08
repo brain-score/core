@@ -79,7 +79,7 @@ def test_facade_runs_an_participate_only_subject_on_vision_calls():
     session, = subject.sessions
     assert session.outputs == ('neural:IT',)
     assert session.time_bins == [(70, 170), (170, 270)]
-    assert session.settings['number_of_trials'] == 7
+    assert session._settings['number_of_trials'] == 7
     assert facade.visual_degrees() == 12
     assert facade.identifier == 'recording-subject'
 
@@ -95,8 +95,8 @@ def test_facade_runs_language_neural_and_behavior_in_one_session():
     session, = subject.sessions
     assert set(session.outputs) == {'neural:IT', 'behavior'}
     assert session.task.task_type == 'reading_times'
-    assert session.settings['recording_type'] == 'spikes'
-    assert session.settings['legacy_text'] is text
+    assert session._settings['recording_type'] == 'spikes'
+    assert session._settings['legacy_text'] is text
 
 
 def test_facade_passes_a_text_stimulus_set_unchanged():
@@ -288,8 +288,8 @@ def test_fitting_settings_stay_apart_from_measurement_settings():
     assert first.task.metadata['task_settings'] == {
         'number_of_trials': 2, 'require_variance': True}
     assert first.task.fitting_stimuli is fitting
-    assert {'number_of_trials': 1, 'require_variance': False}.items() <= first.settings.items()
-    assert {'number_of_trials': 3, 'require_variance': False}.items() <= second.settings.items()
+    assert {'number_of_trials': 1, 'require_variance': False}.items() <= first._settings.items()
+    assert {'number_of_trials': 3, 'require_variance': False}.items() <= second._settings.items()
 
 
 def test_text_identifiers_do_not_collide_on_the_delimiter():

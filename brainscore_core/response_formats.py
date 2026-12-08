@@ -365,8 +365,7 @@ class _Ledger:
             if self._column is None:
                 self._column = _table(self._session)[column].tolist()
             return list(self._column[positions[occurrence]])
-        label_set = getattr(getattr(self._session, 'task', None), 'label_set', None)
-        return list(label_set) if label_set else None
+        return None
 
     def occurrence(self, channel, stimulus_id) -> int:
         """How many rows of ``channel`` already answer this stimulus id."""

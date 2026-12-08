@@ -415,8 +415,8 @@ class LegacyBenchmarkFacade:
         Returns the collected answer of each channel and the events the subject sent."""
         if self._recording_type is not None:
             settings['recording_type'] = self._recording_type
-        session = stimulus_session(stimuli, channels, self._session_task(),
-                                   time_bins=self._time_bins, settings=dict(settings))
+        session = stimulus_session(stimuli, channels, self._session_task(), time_bins=self._time_bins)
+        session._settings = dict(settings)          # the measurement settings, for measurement_settings
 
         def note_input(event) -> None:
             if event.channel != CONTROL_CHANNEL:

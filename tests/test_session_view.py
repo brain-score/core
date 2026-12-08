@@ -24,9 +24,10 @@ def test_declared_session_keeps_completion_responses_and_collection():
 
 
 def test_declared_session_carries_measurement_settings():
-    session = Session([StreamEvent('vision:image', 'x', 0.0)], ['neural:IT'],
-                      settings={'number_of_trials': 3})
-    assert session.declare_inputs({'vision:image'}).settings == {'number_of_trials': 3}
+    from brainscore_core.session_drivers import measurement_settings
+    session = Session([StreamEvent('vision:image', 'x', 0.0)], ['neural:IT'])
+    session._settings = {'number_of_trials': 3}         # as the legacy facade sets it on its own session
+    assert measurement_settings(session.declare_inputs({'vision:image'})) == {'number_of_trials': 3}
 
 
 def test_filter_drops_undeclared_channels_by_exact_match():
