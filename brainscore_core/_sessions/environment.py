@@ -285,18 +285,25 @@ def environment_session(environment, outputs=None, task=None, *,
                         history_limit: Optional[int] = None) -> Session:
     """A session driving ``environment``.
 
-    ``outputs`` defaults to the action channel alone.
+    ``outputs`` defaults to the action channel alone. The outputs hold one motor form, the action channel
+    (Contract Rules 3.7): another ``motor`` channel among them is refused before the environment starts.
 
     Limit: pre-flight compares channel names only, not the action space; a policy whose
     action does not fit ``environment.action_spec()`` fails at the first action, after one
     subject call. Write the policy for the action space the environment states.
     """
+    requested = ((action_channel,) if outputs is None
+                 else outputs)
+    from brainscore_core.streaming import parse_channel
+    others = [channel for channel in requested if isinstance(channel, str) and channel != action_channel
+              and parse_channel(channel)[0] == 'motor']
+    if others:
+        raise ValueError(f'{others[0]}: an environment session takes one motor form, its action channel '
+                         f'{action_channel!r}; request the other form in a session of its own.')
     source = EnvironmentSource(
         environment, action_channel=action_channel, action_validator=action_validator,
         seed=seed, options=options, require_specs=require_specs, history_limit=history_limit,
     )
-    requested = ((action_channel,) if outputs is None
-                 else outputs)
     return Session(source, requested, task)
 
 
