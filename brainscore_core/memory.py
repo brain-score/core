@@ -498,8 +498,9 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
     in parts, as the run does, and keeps no part: a source that keeps no history).
 
     ``found`` (a dict, optional) receives ``probed`` (True), ``per_neuroid`` (the values of one neuroid in one
-    presentation: its time bins) and ``itemsize``: the bytes of one value of the response of the probe that
-    gave the width (4 for float32, 2 for a half-precision model).
+    presentation: its time bins), ``itemsize``: the bytes of one value of the response of the probe that
+    gave the width (4 for float32, 2 for a half-precision model), and ``widest_layer``: the neuroids of the
+    widest layer the probe saw (``_widest_layer``), in one event or in parts.
 
     Returns (n_features, region_used), or (None, reason) when no region yields a
     readable width: the check then makes no estimate, says so in one warning line
@@ -535,10 +536,12 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
         # One session through participate, the same way every subject is
         # evaluated; no probing of the subject's methods or class.
         try:
+            widest = {}
             if layers_per_pass is None:
                 result = neural_response(model, one, [f'neural:{region}'], time_bins=time_bins)
+                widest['layer'] = _widest_layer(result)
             else:
-                result = _largest_part(model, one, f'neural:{region}', time_bins, layers_per_pass)
+                result = _largest_part(model, one, f'neural:{region}', time_bins, layers_per_pass, widest)
         except Exception as e:
             last_error = e
             continue
@@ -556,6 +559,7 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
                 found['per_neuroid'] = max(1, values // (width * max(1, _presentations(result))))
                 if getattr(dtype, 'kind', None) in ('f', 'i', 'u', 'c'):
                     found['itemsize'] = int(dtype.itemsize)     # of the probe that gave the width
+                found['widest_layer'] = widest.get('layer') or width
             return width, region
         last_error = (f"probe returned shape {shape!r} "
                       f"(need >=2 dims and a positive feature width)")
@@ -569,15 +573,17 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
     return None, f'the feature-width probe failed: {last_error}'
 
 
-def _largest_part(model, stimuli, channel, time_bins, layers_per_pass):
-    """The largest part of the answer on ``channel``, asked in parts; no other part is kept."""
+def _largest_part(model, stimuli, channel, time_bins, layers_per_pass, widest=None):
+    """The largest part of the answer on ``channel``, asked in parts; no other part is kept. ``widest['layer']``
+    gets the widest layer of all the parts."""
     from brainscore_core.streaming_helpers import stimulus_session
     session = stimulus_session(stimuli, [channel], time_bins=time_bins, layers_per_pass=layers_per_pass)
     session.source.history_limit = 0
-    largest = {}
+    largest, widest = {}, {} if widest is None else widest
 
     def keep(event):
         size = _neuroid_size(event.payload)
+        widest['layer'] = max(widest.get('layer', 0), _widest_layer(event.payload))
         if size > largest.get('size', -1):
             largest.update(size=size, payload=event.payload)
     with session.observe(on_output=keep):
@@ -592,6 +598,19 @@ def _neuroid_size(payload) -> int:
         return int(sizes['neuroid'])
     shape = getattr(payload, 'shape', ())
     return int(shape[-1]) if len(shape) else 0
+
+
+def _widest_layer(payload) -> int:
+    """The neuroids of the widest layer of a neural answer: the most neuroids of one value of its ``layer``
+    coordinate; all its neuroids when it has no such coordinate."""
+    try:
+        layers = payload['layer']
+    except (KeyError, TypeError, IndexError, ValueError):
+        return _neuroid_size(payload)
+    if getattr(layers, 'dims', None) != ('neuroid',) or layers.size == 0:
+        return _neuroid_size(payload)
+    import numpy as np
+    return int(np.unique(np.asarray(layers.values), return_counts=True)[1].max())
 
 
 def _presentations(payload) -> int:
@@ -689,12 +708,10 @@ def check_memory(
         raw_width = feature_dim if feature_dim is not None else plan.feature_width
         if raw_width is not None:
             feature_width = _validate_positive_int(raw_width, 'feature_dim')
-        # The copy the benchmark makes of its largest part (a float64 layer in a band of products): the width
-        # of that part is the held width when the plan asks parts; without parts, a probe of one layer at a
-        # time, or the declared width when one is declared (a declared width skips every probe: the whole
-        # answer, an upper bound of one layer).
-        probes_one_layer = (plan.part_copy_bytes is not None and plan.layers_per_pass is None
-                            and raw_width is None)
+        # The copy the benchmark makes of its largest part (a float64 layer in a band of products) is counted
+        # by the widest layer the width probe saw, in one event or in parts (a subject that does not split
+        # answers every layer in one event); by the declared width when one is declared (a declared width
+        # skips the probe: the whole answer, an upper bound of one layer).
         if raw_width is None:
             # touch the benchmark's stimulus set only if the plan gave no probe input of its own
             probe_input = plan.probe_stimuli
@@ -708,14 +725,7 @@ def check_memory(
                 probe_stimuli=probe_input, layers_per_pass=plan.layers_per_pass, found=probed)
             if feature_width is None:
                 return f'not run: {detail}'  # probe failed; _probe_feature_dim already warned
-        part_width = None
-        if plan.part_copy_bytes is not None:
-            part_width = feature_width
-            if probes_one_layer:
-                part_width, _ = _probe_feature_dim(
-                    model, benchmark, stim_fallback,
-                    probe_stimuli=probe_input, layers_per_pass=1, found=probed)
-                part_width = part_width or feature_width
+        part_width = probed.get('widest_layer', feature_width) if plan.part_copy_bytes is not None else None
         metric_obs = plan.resolved_metric_observations
         metric_fw = plan.resolved_metric_feature_width(feature_width)
         dtype_bytes = _held_item_size(probed.get('itemsize'), plan.activation_dtype_bytes,

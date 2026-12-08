@@ -32,6 +32,7 @@ class Layered(Subject):
         width = WIDTHS[name]
         layer = NeuroidAssembly(np.zeros((len(ids), width), dtype=self.dtype), dims=['presentation', 'neuroid'],
                                 coords={'stimulus_id': ('presentation', ids), 'image': ('presentation', ids),
+                                        'neuroid_id': ('neuroid', [f'{name}.{i}' for i in range(width)]),
                                         'layer': ('neuroid', [name] * width)})
         if self.time_bins:      # the time bins as the last axis: (presentation, neuroid, time_bin)
             layer = layer.expand_dims(time_bin=[f'{t}' for t in range(self.time_bins)], axis=2)
@@ -166,3 +167,30 @@ def test_a_declared_width_skips_the_probe_and_bounds_the_copy_of_the_largest_lay
     _, line = _estimate(Layered(on_answer=refuse), _benchmark(part_copy_bytes=8, feature_width=5), caplog)
     assert 'copy of the largest part: 40.0 GB' in line and 'held activations: 20.0 GB' in line
     assert not any('could NOT run' in record.getMessage() for record in caplog.records)
+
+
+class OneEvent(Subject):
+    """A subject that does not split its layers: 12 layers of 40,000 units in one event, parts asked or not."""
+    identifier = 'one-event'
+    in_channels, out_channels, required_channels = {'vision:image'}, {'neural:cortex'}, set()
+
+    def participate(self, session):
+        def runner(stimuli, *_):
+            ids = list(stimuli['stimulus_id'])
+            layers = np.repeat([f'l{i}' for i in range(12)], 40_000)
+            return {'neural:cortex': NeuroidAssembly(
+                np.zeros((len(ids), layers.size), dtype='float32'), dims=['presentation', 'neuroid'],
+                coords={'stimulus_id': ('presentation', ids), 'neuroid_id': ('neuroid', np.arange(layers.size)),
+                        'layer': ('neuroid', layers)})}
+        drive_neural_session(self, session, channel_runner=runner)
+
+    def reset(self):
+        pass
+
+
+@pytest.mark.parametrize('layers_per_pass', [None, 1])
+def test_the_copy_of_a_subject_that_does_not_split_is_counted_by_its_widest_layer(layers_per_pass):
+    # 10^9 rows x one layer of 40,000 units x 8 bytes = 320,000 GB, not the 12 layers (3,840,000 GB).
+    with pytest.raises(memory.MemoryError, match=re.escape('copy of the largest part: 320000.0 GB')), \
+            patch('psutil.Process', side_effect=lambda *_: MagicMock(**{'memory_info.return_value.rss': 0})):
+        memory.check_memory(OneEvent(), _benchmark(part_copy_bytes=8, layers_per_pass=layers_per_pass))
