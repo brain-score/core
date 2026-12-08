@@ -132,3 +132,32 @@ def test_the_check_of_a_large_response_adds_little_memory():
     finally:
         tracemalloc.stop()
     assert peak < 10 * 2 ** 20
+
+
+# Option (b) of the owner question on NaN padding: a time bin with every neuroid NaN is a pad.
+
+def _padded(ids, values_of):
+    values = np.zeros((len(ids), 4, 3), dtype='float32')
+    values_of(values)
+    return _assembly(ids, values, bins=[(0, 100), (100, 200), (200, 300)])
+
+
+def _pad_last_bin(values):
+    values[1, :, 2] = np.nan            # the second stimulus is shorter: its last time bin is a pad
+
+
+def test_a_whole_bin_pad_passes():
+    assert neural_response(Answering(lambda ids: _padded(ids, _pad_last_bin)), _stimuli(), ['neural:IT']).sizes[
+        'time_bin'] == 3
+
+
+@pytest.mark.parametrize('fill, words', [
+    (lambda v: v.__setitem__((1, 0, 2), np.nan), 'holds 1 values that are not numbers (NaN or infinite) in 1 of 3'),
+    (lambda v: (_pad_last_bin(v), v.__setitem__((0, 1, 0), np.inf)), 'holds 1 values that are not numbers'),
+    (lambda v: v.__setitem__((2, slice(None), slice(None)), np.nan),
+     "has no value for 1 stimuli (for example ['s2']): each of their time bins is a pad"),
+])
+def test_a_nan_beside_numbers_an_infinite_value_and_a_stimulus_all_pad_are_refused(fill, words):
+    with pytest.raises(ValueError, match='failed the channel catalog') as refusal:
+        neural_response(Answering(lambda ids: _padded(ids, fill)), _stimuli(), ['neural:IT'])
+    assert words in str(refusal.value)

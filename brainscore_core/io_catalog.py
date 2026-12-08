@@ -451,9 +451,11 @@ _BLOCK_BYTES = 8 << 20          # the finite check reads its rows in blocks of a
 def _check_neural(payload, event=None, session=None) -> List[str]:
     """A neural answer (Contract Rules 6.1, 6.2): an assembly over ``presentation`` and ``neuroid``, with
     ``time_bin`` as the only other axis, no empty axis, and finite numbers; a raw row (one trial) holds finite
-    numbers. The check reads the values in blocks of about 8 MB of booleans, so it adds no peak beside the
-    response. The problems name the subject that claimed the session (``the subject`` for a direct
-    ``respond``)."""
+    numbers. A time bin in which every neuroid of a presentation is NaN is a pad (no value at that time, as an
+    extractor fills the time bins after the end of a shorter input); a NaN beside numbers in one time bin, an
+    infinite value, or a presentation whose every time bin is a pad is refused. The check reads the values in
+    blocks of about 8 MB of booleans, so it adds no peak beside the response. The problems name the subject that
+    claimed the session (``the subject`` for a direct ``respond``)."""
     channel = event.channel if event is not None else "neural"
     who = f"{(session._subject if session is not None else None) or 'the subject'}: the response on {channel}"
     dims = getattr(payload, "dims", None)
@@ -474,12 +476,34 @@ def _check_neural(payload, event=None, session=None) -> List[str]:
         step = max(1, _BLOCK_BYTES // max(1, values.size // max(1, len(values))))     # rows per block
         if all(np.isfinite(values[start:start + step]).all() for start in range(0, len(values), step)):
             return []
-    return [_not_finite(who, payload, values)]
+    if dims is not None and "time_bin" in dims:
+        return _check_pads(who, payload, values, tuple(dims))
+    return [_not_finite(who, payload, ~np.isfinite(values))]
 
 
-def _not_finite(who: str, payload, values) -> str:
-    """The words of a refused answer with values that are not numbers: its layers, time bins and stimuli."""
-    bad = ~np.isfinite(values)
+def _check_pads(who: str, payload, values, dims) -> List[str]:
+    """The values of an answer over time that are not numbers: only pads (a time bin with every neuroid of a
+    presentation NaN), and no presentation that is all pad. Read in blocks of presentations."""
+    rows = np.transpose(values, [dims.index(dim) for dim in ("presentation", "time_bin", "neuroid")])     # a view
+    step = max(1, _BLOCK_BYTES // max(1, rows[0].size))
+    empty = []
+    for start in range(0, len(rows), step):
+        block = rows[start:start + step]
+        pads = np.isnan(block).all(axis=2)                                  # (presentation, time_bin)
+        if not (np.isfinite(block) | pads[:, :, None]).all():
+            pad = np.expand_dims(np.isnan(values).all(axis=dims.index("neuroid")), dims.index("neuroid"))
+            return [_not_finite(who, payload, ~np.isfinite(values) & ~pad)]
+        empty += list(start + np.flatnonzero(pads.all(axis=1)))
+    if not empty:
+        return []
+    names = _presentation_names(payload, np.isin(np.arange(len(rows)), empty))
+    return [f"{who} has no value for {len(names)} stimuli (for example {list(names[:3])}): each of their time "
+            "bins is a pad (NaN in every neuroid)"]
+
+
+def _not_finite(who: str, payload, bad) -> str:
+    """The words of a refused answer with values that are not numbers (``bad``): its layers, time bins and
+    stimuli."""
     dims = getattr(payload, "dims", None)
     if dims is None:
         return f"{who} holds {int(bad.sum())} values that are not numbers (NaN or infinite)"
@@ -488,19 +512,23 @@ def _not_finite(who: str, payload, values) -> str:
         layers = sorted(set(np.asarray(payload["layer"].values)[where["neuroid"]].astype(str)))
     except (KeyError, IndexError):
         layers = ["response"]
-    stimuli = np.flatnonzero(where["presentation"])
-    # an assembly whose one presentation coordinate is stimulus_id has it as the index itself
-    for name in ("stimulus_id", "presentation"):
-        try:
-            stimuli = np.asarray(payload[name].values).astype(str)[where["presentation"]]
-            break
-        except (KeyError, IndexError, ValueError):
-            continue
+    stimuli = _presentation_names(payload, where["presentation"])
     bins = (f" in {int(where['time_bin'].sum())} of {len(where['time_bin'])} time bins"
             if "time_bin" in where else "")
     return (f"{who} (layers {layers}) holds {int(bad.sum())} values that are not numbers (NaN or infinite){bins}, "
             f"for {len(stimuli)} stimuli (for example {list(stimuli[:3])}). Repair the model so that each value it "
             "gives for the region is a finite number")
+
+
+def _presentation_names(payload, chosen) -> np.ndarray:
+    """The stimulus ids of the ``chosen`` presentations (their positions when the answer names none)."""
+    # an assembly whose one presentation coordinate is stimulus_id has it as the index itself
+    for name in ("stimulus_id", "presentation"):
+        try:
+            return np.asarray(payload[name].values).astype(str)[chosen]
+        except (KeyError, IndexError, ValueError):
+            continue
+    return np.flatnonzero(chosen)
 
 
 _SEED = [
