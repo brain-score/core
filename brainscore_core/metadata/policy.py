@@ -81,3 +81,29 @@ def locked(entry, path, fixed, stated):
         for a in entry.get("assertions", [])
     )
 
+
+def verified_changes(before, after, paths, fixed):
+    """Protected changes of one benchmark entry, by status only.
+
+    Reports each path of ``paths`` where a field that is locked in ``before``
+    has another value, companion or evidence in ``after``; any change of a path
+    in ``fixed``; and each path that is verified in ``after`` and was not in
+    ``before`` (self-certification). When ``after`` is None (the entry left the
+    file), reports the verified paths of ``before``.
+    """
+    from .benchmarks import field_state
+
+    def verified(entry, path):
+        return locked(entry, path, (), field_state(entry, path)[3])
+
+    if after is None:
+        return sorted(path for path in paths if verified(before, path))
+    changed = []
+    for path in paths:
+        differs = field_state(before, path) != field_state(after, path) or evidence(
+            before, path
+        ) != evidence(after, path)
+        was = verified(before, path)
+        if (differs and (was or path in fixed)) or (verified(after, path) and not was):
+            changed.append(path)
+    return sorted(changed)
