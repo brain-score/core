@@ -208,6 +208,13 @@ def validate_assertions(assertions, sources, paths, extra_keys=()):
 
 
 def validate(document, domain=None):
+    """Validate a document; its top key, models or benchmarks, selects the rules."""
+    if isinstance(document, dict) and "benchmarks" in document:
+        if "models" in document:
+            raise MetadataError("A document has models or benchmarks, not both")
+        from .benchmarks import validate as validate_benchmarks
+
+        return validate_benchmarks(document, domain)
     mapping(document, {"schema_version", "domain", "models"}, "document")
     if document.get("schema_version") != "2.0":
         raise MetadataError('schema_version must be the string "2.0"')
@@ -386,5 +393,4 @@ def load(content, domain=None):
 
 
 def dump(document):
-    validate(document)
-    return yaml.safe_dump(document, sort_keys=False, allow_unicode=True)
+    return yaml.safe_dump(validate(document), sort_keys=False, allow_unicode=True)

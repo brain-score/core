@@ -63,3 +63,21 @@ def is_verified(entry, path):
     if not assertions:
         return False
     return max(assertions, key=lambda a: len(a["path"]))["status"] == "verified"
+
+
+def locked(entry, path, fixed, stated):
+    """Status lock of a path whose value is ``stated`` or not (benchmark rule).
+
+    A path in ``fixed`` is locked. A stated value is locked when ``is_verified``.
+    A path with no stated value is locked only by a ``verified`` assertion on the
+    path itself, not by one on its section.
+    """
+    if path in fixed:
+        return True
+    if stated:
+        return is_verified(entry, path)
+    return any(
+        a["path"] == path and a["status"] == "verified"
+        for a in entry.get("assertions", [])
+    )
+

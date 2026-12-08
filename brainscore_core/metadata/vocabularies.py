@@ -1,4 +1,7 @@
-"""Canonical dataset and license vocabularies for schema 2.0 metadata.
+"""Canonical vocabularies for schema 2.0 metadata.
+
+Models: datasets and licenses. Benchmarks: the tokens of each controlled path
+and the task words.
 
 Unlisted values produce warnings, never validation errors, so existing plugin
 metadata keeps loading. Use ``other`` with free text (dataset ``name``, or
@@ -198,3 +201,75 @@ def vocabulary_warnings(document):
             + (f"use {hint!r}" if hint else "use a listed ID or 'other: <text>'")
         )
     return warnings
+
+
+# Benchmark tokens (design section 2.4). Each vocabulary also accepts ``other``,
+# which validates and gives a warning. The language additions are in the same
+# set: one vocabulary for each path serves both domains.
+BENCHMARK_TOKENS = {
+    "/common/benchmark_type": ("neural", "behavioral"),
+    "/common/data_public": ("yes", "partial", "no"),
+    "/common/data_normalized": ("yes", "no", "unclear"),
+    "/common/overall_confidence": ("high", "medium", "low"),
+    "/subjects/species": ("human", "macaque"),
+    "/subjects/species_of_subject": ("human", "macaque"),
+    "/subjects/awake_or_anesthetized": ("awake", "anesthetized"),
+    "/subjects/subject_expertise": ("naive",),
+    "/recording/brain_region": ("v1", "v2", "v4", "it", "language_network"),
+    "/recording/hemisphere": ("both", "left"),
+    "/experimental_paradigm/feedback": ("yes", "no", "practice_only"),
+    "/reliability/ceiling/correction": (
+        "spearman_brown",
+        "none",
+        "divide_by_sqrt_split_half_r",
+        "subject_extrapolation",
+    ),
+    "/reliability/ceiling/unit_of_reliability": (
+        "voxel",
+        "vertex",
+        "voxel_vertex",
+        "unit",
+        "animal",
+        "subject",
+        "subject_pair",
+        "trial",
+        "triplet",
+        "population_distribution",
+        "froi",
+    ),
+    "/evaluation/data_splits/train_test_overlap": ("none", "partial"),
+}
+
+# Task words of the leaderboard task filter: the Tag dictionary rows of the two
+# task paths in the vision (2026-11-24) and language (2026-11-30) workbooks.
+# A word that is not listed gives a warning, never an error.
+TASK_WORDS = {
+    "/subjects/task_during_recording": (
+        "anesthetized",
+        "button-press",
+        "categorization",
+        "comprehension-questions",
+        "continuous-recognition",
+        "fixation",
+        "listening",
+        "match-to-sample",
+        "oddball-detection",
+        "passive-viewing",
+        "probe-task",
+        "reading",
+        "reward",
+    ),
+    "/experimental_paradigm/paradigm": (
+        "2afc",
+        "categorization",
+        "free-naming",
+        "masked",
+        "match-to-sample",
+        "nafc",
+        "no-paper",
+        "odd-one-out",
+        "self-paced-reading",
+        "visual-search",
+    ),
+}
+
