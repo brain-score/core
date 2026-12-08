@@ -595,8 +595,11 @@ class Session(Source):
         has read every event it is a delayed answer and belongs to the first
         trial not yet answered on that channel, so delayed answers must come in
         row order. A session read by a batch driver (no events read) is not checked.
-        An answer in parts over several rows, given after every event was read,
-        answers as many trials: the first ones of its part not yet answered.
+        An answer over ``presentation`` (with or without a part), given after every
+        event was read, answers as many trials as the distinct stimuli it names (its
+        presentations when it names none): the first ones of its part not yet
+        answered. Distinct, not rows: a Brain-Score 2.0 model asked for variance
+        gives each stimulus several rows.
         Returns the ``(trial, answer)`` pairs; the session notes them only after the
         source accepts the answer.
         """
@@ -604,7 +607,7 @@ class Session(Source):
             return []
         trial = self._trial
         answer = (event.channel, (event.meta or {}).get(PART_KEY))
-        rows = event.payload.sizes['presentation'] if answer[1] is not None else 1
+        rows = _stimuli_named(event.payload)
         if event.meta and 'stimulus_index' in event.meta:
             # The label can repeat across rows: prefer the open trial, then
             # the first trial with this label not yet answered on the channel.
@@ -617,8 +620,9 @@ class Session(Source):
             free = [t for t in range(1, self._trial + 1) if (t, answer) not in self._answered]
             if rows > 1:
                 if len(free) < rows:
-                    raise ValueError(f"Channel {event.channel!r} was answered twice in part {answer[1]!r}: "
-                                     f"{rows} rows, {len(free)} trials not yet answered in that part. "
+                    where = '' if answer[1] is None else f' in part {answer[1]!r}'
+                    raise ValueError(f"Channel {event.channel!r} was answered twice{where}: "
+                                     f"{rows} stimuli, {len(free)} trials not yet answered{where and ' in that part'}. "
                                      "Answer each requested channel once per trial (once per part).")
                 return [(t, answer) for t in free[:rows]]
             trial = free[0] if free else trial
@@ -685,6 +689,19 @@ class Session(Source):
             event = events[0]
             return event.payload if event.payload is not None else event.meta.get('handle_id')
         return events
+
+
+def _stimuli_named(payload) -> int:
+    """The trials an answer claims: the distinct ``stimulus_id`` values of an answer over ``presentation`` (its
+    presentations when it names none), else 1 (a cell or a row of one trial)."""
+    sizes = getattr(payload, 'sizes', None)
+    if sizes is None or 'presentation' not in sizes:
+        return 1
+    try:
+        import pandas as pd
+        return max(1, int(pd.unique(payload['stimulus_id'].values).size))
+    except KeyError:
+        return int(sizes['presentation'])
 
 
 def _part_of(channel: str, event: StreamEvent, who: str = 'the subject') -> Optional[str]:
