@@ -457,9 +457,14 @@ def _check_neural(payload, event=None, session=None) -> List[str]:
     numbers; a raw row (one trial) holds finite numbers. A time bin in which every neuroid of a presentation is
     NaN is a pad (no value at that time, as an extractor fills the time bins after the end of a shorter input); a
     NaN beside numbers in one time bin, an infinite value, or a presentation whose every time bin is a pad is
-    refused. The check reads the values in
-    blocks of about 8 MB of booleans, so it adds no peak beside the response. The problems name the subject that
-    claimed the session (``the subject`` for a direct ``respond``)."""
+    refused. When the session asks several time bins, an answer over time has as many; with one bin asked, an
+    answer may have its own time bins. The check reads the values in blocks of about 8 MB of booleans, so it adds
+    no peak beside the response. The problems name the subject that claimed the session (``the subject`` for a
+    direct ``respond``).
+
+    Limit: with one time bin asked, an answer with its own time bins is accepted, and the benchmark averages them
+    (a video or sound model on a one-bin benchmark).
+    """
     channel = event.channel if event is not None else "neural"
     who = f"{(session._subject if session is not None else None) or 'the subject'}: the response on {channel}"
     dims = getattr(payload, "dims", None)
@@ -471,6 +476,10 @@ def _check_neural(payload, event=None, session=None) -> List[str]:
             if payload.sizes.get(dim) == 0:
                 return [f"{who} has no {dim.replace('_', ' ')} (an empty {dim} axis), so it has no value to "
                         "score"]
+        asked = session.time_bins if session is not None else None
+        if "time_bin" in dims and asked is not None and len(asked) > 1 and payload.sizes["time_bin"] != len(asked):
+            return [f"{who} has {payload.sizes['time_bin']} time bins; the session asks {len(asked)} "
+                    f"({[tuple(pair) for pair in asked]})"]
     values = np.asarray(getattr(payload, "values", payload))
     if values.dtype.kind not in "biufc":
         return [f"{who} holds values of the kind {values.dtype}; a neural answer holds numbers"]

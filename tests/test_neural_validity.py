@@ -168,3 +168,22 @@ def test_the_steps_of_one_trial_are_an_axis_of_their_own():
     def two_images(ids):
         return _assembly(ids).expand_dims(part=['image_1', 'image_2']).transpose('presentation', 'part', 'neuroid')
     assert neural_response(Answering(two_images), _stimuli(), ['neural:IT']).sizes['part'] == 2
+
+
+# The model's own time bins against the requested ones (owner, 2026-12-08, Q6 option b).
+
+def _binned(n):
+    return lambda ids: _assembly(ids, bins=[(100 * b, 100 * b + 100) for b in range(n)])
+
+
+def test_a_count_of_time_bins_other_than_the_several_requested_is_refused():
+    with pytest.raises(ValueError, match='failed the channel catalog') as refusal:
+        neural_response(Answering(_binned(3)), _stimuli(), ['neural:IT'], time_bins=[(70, 170), (170, 270)])
+    assert ("answering: the response on neural:IT has 3 time bins; the session asks 2 ([(70, 170), (170, 270)])"
+            in str(refusal.value))
+
+
+@pytest.mark.parametrize('given, asked', [(2, [(70, 170), (170, 270)]), (8, [(70, 170)]), (8, None)])
+def test_the_requested_count_or_one_requested_bin_passes(given, asked):
+    response = neural_response(Answering(_binned(given)), _stimuli(), ['neural:IT'], time_bins=asked)
+    assert response.sizes['time_bin'] == given
