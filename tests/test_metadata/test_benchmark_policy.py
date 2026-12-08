@@ -143,11 +143,30 @@ class CliTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
 
 
+class ExportTests(unittest.TestCase):
+    def test_benchmark_names_are_exported(self):
+        import brainscore_core.metadata as metadata
+
+        for name in (
+            "benchmarks",
+            "verified_changes",
+            "benchmark_warnings",
+            "BENCHMARK_TOKENS",
+            "TASK_WORDS",
+            "validate_sources",
+            "validate_assertions",
+        ):
+            self.assertIn(name, metadata.__all__)
+            self.assertTrue(hasattr(metadata, name), name)
+        for name in ("FIELD_SPECS", "PATH_SETS", "COMPANIONS", "FILTER_PATHS",
+                     "FIXED_PATHS", "validate", "is_locked", "missing", "to_tables"):
+            self.assertTrue(hasattr(metadata.benchmarks, name), name)
+
+
 def yaml_dump(document):
     import yaml
 
     return yaml.safe_dump(document, sort_keys=False)
-
 
 
 if __name__ == "__main__":
