@@ -264,6 +264,20 @@ def check_benchmark_file(repository, pr, domain, root, item, read_yaml):
                 f"{path}: benchmarks not registered as literal benchmark_registry"
                 f" keys in {init}: {', '.join(unregistered)}"
             )
+    # An added entry with verified fields certifies itself; a maintainer decides.
+    # A new or converted file gives the count only, so that a conversion PR
+    # stays readable.
+    for key in added:
+        verified = verified_changes(
+            after["benchmarks"][key], None, FIELD_SPECS, FIXED_PATHS
+        )
+        if verified:
+            finding = {"path": path, "benchmark": key}
+            if was_v2:
+                finding["self_certified"] = verified
+            else:
+                finding["self_certified_count"] = len(verified)
+            findings.append(finding)
     for key, entry in before.items():
         if key in after["benchmarks"]:
             changed = verified_changes(

@@ -143,6 +143,38 @@ class ProtectedChangeTests(unittest.TestCase):
         )
         self.assertEqual(findings, [{"path": V2, "benchmarks": ["Example.IT-pls"], "status": "valid"}])
 
+    def test_added_entry_with_verified_fields_in_a_v2_file_is_a_finding(self):
+        before = minimum_record()
+        findings = run(
+            [{"filename": V2, "status": "modified"}],
+            base={V2: dump(before)},
+            head={V2: dump(both()), INIT: REGISTRY},
+        )
+        certified = [finding for finding in findings if "self_certified" in finding]
+        self.assertEqual(len(certified), 1)
+        self.assertEqual(certified[0]["benchmark"], "Example.IT-pls")
+        self.assertIn("/subjects/species", certified[0]["self_certified"])
+        self.assertNotIn("/subjects/age", certified[0]["self_certified"])
+        self.assertEqual(findings[-1]["status"], "valid")
+
+    def test_entries_of_a_new_file_with_verified_fields_give_a_count(self):
+        findings = run(
+            [{"filename": V2, "status": "added"}],
+            head={V2: dump(both()), INIT: REGISTRY},
+        )
+        expected = len(run(
+            [{"filename": V2, "status": "modified"}],
+            base={V2: dump(minimum_record())},
+            head={V2: dump(both()), INIT: REGISTRY},
+        )[0]["self_certified"])
+        counted = [finding for finding in findings if "self_certified_count" in finding]
+        self.assertEqual(
+            counted,
+            [{"path": V2, "benchmark": "Example.IT-pls", "self_certified_count": expected}],
+        )
+        self.assertFalse(any("self_certified" in finding for finding in findings))
+        self.assertEqual(findings[-1]["status"], "valid")
+
     def test_removed_entry_with_a_verified_field_is_a_finding(self):
         after = minimum_record()
         findings = run(
