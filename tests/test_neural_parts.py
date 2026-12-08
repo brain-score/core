@@ -198,7 +198,8 @@ def test_parts_on_other_time_bins_are_refused():
 
 @pytest.mark.parametrize('payload', [np.zeros(3), np.zeros((2, 3))])
 def test_a_part_that_is_not_an_assembly_over_presentation_and_neuroid_is_refused(payload):
-    with pytest.raises(ValueError, match='assembly over presentation and neuroid'):
+    # a 2-D raw array is refused first by the catalog (a raw row is one trial: (units,) or one value)
+    with pytest.raises(ValueError, match='assembly over presentation and neuroid|ndim 2 not in expected'):
         Session([], ['neural:cortex']).respond(StreamEvent('neural:cortex', payload, None, {'neuroid_part': 'a'}))
 
 

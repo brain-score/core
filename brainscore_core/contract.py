@@ -135,6 +135,8 @@ def _take_part(subject, body, session):
     def claimed():
         with one_at_a_time.one_session_at_a_time(subject, session) as claim:
             session.declare_inputs(subject.in_channels)
+            # the name a refused response gives (io_catalog), not a declaration read for any decision
+            session._subject = getattr(subject, 'identifier', None)
             claim[3] = True
             return _run_now(subject, body, session)
     return stage_session(session, subject, claimed)

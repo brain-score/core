@@ -293,6 +293,9 @@ class Session(Source):
         # perturbation response is read against its own request.
         self._pending_changes: list = []
         self.dropped = 0
+        # The identifier of the subject that claimed the session (the Subject base sets it), for the words of a
+        # refused response; None: a respond outside participate ('the subject').
+        self._subject = None
         self.emitted: list[StreamEvent] = []
         self._declared: Optional[frozenset] = None
         self._control = False

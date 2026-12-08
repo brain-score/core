@@ -836,7 +836,7 @@ class TestProbeSafeRegions:
 
         class Counting(Subject):
             identifier = 'counting'
-            in_channels = {'vision'}
+            in_channels = {'vision:image'}
             out_channels = {'neural:V4', 'neural:EXTRA', 'neural:IT', 'behavior'}
             required_channels = set()
 

@@ -18,9 +18,9 @@ each such column on its channel; pre-flight, the subject's projection of a table
 and ``BrainScoreModel`` read the same table.
 
 ``check_payload`` is a loose check on ``.ndim`` and ``.dtype``, so that core needs
-no heavy dependency. ``validate`` runs every check for one event. The validator of
-a family only core defines (``behavior``) also receives the event and the
-session, so it can check a response against the task and the trials.
+no heavy dependency. ``validate`` runs every check for one event. The validators
+of ``behavior``, ``motor`` and ``neural`` also receive the event and the session,
+so they can check a response against the task and the trials and name the subject.
 
 ``register_channel`` is the one way to add a family and, for an input family,
 the columns that feed it. The ``behavior`` family is closed: only core defines it and its addresses.
@@ -69,8 +69,8 @@ class CatalogEntry:
     ``name``, ``direction``, ``payload_contract``, ``meta_keys``, ``addressing``,
     ``expected_ndim``, ``expected_dtype``, ``shape_validator`` and ``payload_type``
     are read by pre-flight and by sessions. ``shape_validator(payload)`` returns
-    the problems of a payload; the validator of a family only core defines
-    (``behavior``) is called as ``shape_validator(payload, event, session)``.
+    the problems of a payload; the validator of a family in ``_SESSION_VALIDATED``
+    is called as ``shape_validator(payload, event, session)``.
     ``carried_by``, ``handled_by``, ``owner`` and ``materializers`` are notes for
     readers; no code reads them.
     """
@@ -194,9 +194,10 @@ CHANNEL_FORMS: Mapping[str, tuple] = MappingProxyType({
     "motor": (None, "key", "pointer"),
 })
 # Families only core defines, with the forms and payload checks above:
-# ``register_channel`` refuses them outside the seed, and their validator also
-# receives the event and the session.
+# ``register_channel`` refuses them outside the seed.
 _CLOSED_FAMILIES = ("behavior", "motor")
+# Families whose validator also receives the event and the session.
+_SESSION_VALIDATED = _CLOSED_FAMILIES + ("neural",)
 
 
 def form_problem(channel: str) -> Optional[str]:
@@ -336,7 +337,7 @@ def validate(
                 channel, entry.shape_validator(
                     payload, event if event is not None else StreamEvent(channel, payload, None),
                     session)
-                if family in _CLOSED_FAMILIES else entry.shape_validator(payload)
+                if family in _SESSION_VALIDATED else entry.shape_validator(payload)
             )
         )
 
@@ -436,6 +437,65 @@ def _check_motor(payload, event=None, session=None) -> List[str]:
     return [f"act {number}: {problem}" for number, problem in enumerate(problems, 1) if problem]
 
 
+_NEURAL_AXES = ("presentation", "neuroid")
+_BLOCK_BYTES = 8 << 20          # the finite check reads its rows in blocks of about this many booleans
+
+
+def _check_neural(payload, event=None, session=None) -> List[str]:
+    """A neural answer (Contract Rules 6.1, 6.2): an assembly over ``presentation`` and ``neuroid``, with
+    ``time_bin`` as the only other axis, no empty axis, and finite numbers; a raw row (one trial) holds finite
+    numbers. The check reads the values in blocks of about 8 MB of booleans, so it adds no peak beside the
+    response. The problems name the subject that claimed the session (``the subject`` for a direct
+    ``respond``)."""
+    channel = event.channel if event is not None else "neural"
+    who = f"{(session._subject if session is not None else None) or 'the subject'}: the response on {channel}"
+    dims = getattr(payload, "dims", None)
+    if dims is not None:
+        if not set(_NEURAL_AXES) <= set(dims) or set(dims) - set(_NEURAL_AXES) - {"time_bin"}:
+            return [f"{who} has the axes {tuple(dims)}; a neural answer is an assembly over presentation and "
+                    "neuroid, with time_bin as the only other axis"]
+        for dim in _NEURAL_AXES + ("time_bin",):
+            if payload.sizes.get(dim) == 0:
+                return [f"{who} has no {dim.replace('_', ' ')} (an empty {dim} axis), so it has no value to "
+                        "score"]
+    values = np.asarray(getattr(payload, "values", payload))
+    if values.dtype.kind not in "biufc":
+        return [f"{who} holds values of the kind {values.dtype}; a neural answer holds numbers"]
+    if values.dtype.kind not in "fc" or values.ndim == 0 and np.isfinite(values):
+        return []
+    if values.ndim:
+        step = max(1, _BLOCK_BYTES // max(1, values.size // max(1, len(values))))     # rows per block
+        if all(np.isfinite(values[start:start + step]).all() for start in range(0, len(values), step)):
+            return []
+    return [_not_finite(who, payload, values)]
+
+
+def _not_finite(who: str, payload, values) -> str:
+    """The words of a refused answer with values that are not numbers: its layers, time bins and stimuli."""
+    bad = ~np.isfinite(values)
+    dims = getattr(payload, "dims", None)
+    if dims is None:
+        return f"{who} holds {int(bad.sum())} values that are not numbers (NaN or infinite)"
+    where = {dim: bad.any(axis=tuple(i for i in range(bad.ndim) if i != axis)) for axis, dim in enumerate(dims)}
+    try:
+        layers = sorted(set(np.asarray(payload["layer"].values)[where["neuroid"]].astype(str)))
+    except (KeyError, IndexError):
+        layers = ["response"]
+    stimuli = np.flatnonzero(where["presentation"])
+    # an assembly whose one presentation coordinate is stimulus_id has it as the index itself
+    for name in ("stimulus_id", "presentation"):
+        try:
+            stimuli = np.asarray(payload[name].values).astype(str)[where["presentation"]]
+            break
+        except (KeyError, IndexError, ValueError):
+            continue
+    bins = (f" in {int(where['time_bin'].sum())} of {len(where['time_bin'])} time bins"
+            if "time_bin" in where else "")
+    return (f"{who} (layers {layers}) holds {int(bad.sum())} values that are not numbers (NaN or infinite){bins}, "
+            f"for {len(stimuli)} stimuli (for example {list(stimuli[:3])}). Repair the model so that each value it "
+            "gives for the region is a finite number")
+
+
 _SEED = [
     # --- inputs: sensory (carried by StimulusSet columns) ---
     # `vision` is a channel family with no bare channel: `vision:image` takes
@@ -508,9 +568,11 @@ _SEED = [
                  materializers=("EnvironmentSource",)),
     # --- outputs: neural measurement (a subject answer on neural:<region>) ---
     CatalogEntry("neural", OUTPUT, "a subject answer on neural:<region>",
-                 "(units,) or (units, time) activations packaged into a NeuroidAssembly",
+                 "a NeuroidAssembly over presentation and neuroid (and time_bin) of finite numbers, or one "
+                 "trial's row: (units,) activations, or one value (one neuroid)",
                  "the wrapper at region_layer_map[region]",
-                 meta_keys=("signal_type", "layer", PART_KEY), expected_ndim=(1, 2),
+                 meta_keys=("signal_type", "layer", PART_KEY), expected_ndim=(0, 1),
+                 shape_validator=_check_neural,
                  addressing="address is a brain region present in region_layer_map",
                  materializers=("NeuroidAssembly",)),
     # --- outputs: behavior (a subject answer on behavior:<kind>) ---
