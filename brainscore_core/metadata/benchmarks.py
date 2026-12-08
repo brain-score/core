@@ -535,6 +535,8 @@ def _check_entry(identifier, entry):
 
     def walk(node, node_path):
         for key, value in list(node.items()):
+            if not isinstance(key, str):
+                raise MetadataError(f"{identifier} {node_path}: keys must be strings")
             here = node_path + "/" + key
             where = f"{identifier} {here}"
             if here in paths:
@@ -554,8 +556,9 @@ def _check_entry(identifier, entry):
                 )
 
     walk({k: v for k, v in entry.items() if k not in ENTRY_KEYS}, "")
-    if has_key(entry, "/common/data_public") and not has_key(
-        entry, "/common/data_access"
+    if (
+        has_key(entry, "/common/data_public")
+        and get_path(entry, "/common/data_access") is None
     ):
         raise MetadataError(
             identifier + ": /common/data_public needs /common/data_access"

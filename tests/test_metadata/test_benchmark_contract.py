@@ -322,6 +322,23 @@ class RuleTests(unittest.TestCase):
         with self.assertRaises(MetadataError):
             validate(doc)
 
+    def test_data_public_with_null_data_access_fails(self):
+        doc = card()
+        entry_of(doc)["common"]["data_access"] = None
+        with self.assertRaises(MetadataError):
+            validate(doc)
+
+    def test_key_that_is_not_a_string_fails(self):
+        rejects(
+            self,
+            card(),
+            lambda d: entry_of(d)["subjects"].update({1: "x"}),
+            lambda d: entry_of(d).update({"reliability": {2: {"x": 1}}}),
+            lambda d: entry_of(d)["common"]["data_access"].update({3: "public"}),
+            lambda d: entry_of(d).update({4: {}}),
+            lambda d: d["benchmarks"].update({5: entry_of(card())}),
+        )
+
     def test_sources_use_the_model_rules(self):
         rejects(
             self,
