@@ -1,9 +1,13 @@
 """verified_changes, benchmark warnings and the cli for benchmark documents."""
 
+import subprocess
+import sys
 import unittest
 from copy import deepcopy
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from brainscore_core.metadata import benchmarks, validate
+from brainscore_core.metadata import benchmarks, dump, validate
 from brainscore_core.metadata.policy import verified_changes
 from brainscore_core.metadata.vocabularies import benchmark_warnings, vocabulary_warnings
 from test_benchmark_contract import card, entry_of, minimum_record
@@ -98,6 +102,51 @@ class WarningTests(unittest.TestCase):
         self.assertEqual(len(warnings), 4, warnings)
         for text in ("'other'", "'eye-tracking'", "number_of_subjects_description", "'unused'"):
             self.assertTrue(any(text in w for w in warnings), text)
+
+
+class CliTests(unittest.TestCase):
+    def run_cli(self, document, base=None):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "metadata.yaml"
+            path.write_text(document if isinstance(document, str) else dump(document))
+            args = [sys.executable, "-m", "brainscore_core.metadata.cli", str(path), "--domain", "vision"]
+            if base is not None:
+                (Path(folder) / "base.yaml").write_text(dump(base))
+                args += ["--base", str(Path(folder) / "base.yaml")]
+            return subprocess.run(args, capture_output=True, text=True)
+
+    def test_benchmark_document(self):
+        result = self.run_cli(card())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Metadata is valid.", result.stdout)
+
+    def test_key_set_may_change_and_protected_changes_fail(self):
+        after = card()
+        after["benchmarks"].update(minimum_record()["benchmarks"])
+        self.assertEqual(self.run_cli(after, base=card()).returncode, 0)
+        after = card()
+        entry_of(after)["subjects"]["number_of_subjects"] = 3
+        result = self.run_cli(after, base=card())
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("/subjects/number_of_subjects", result.stderr)
+
+    def test_document_kind_cannot_change(self):
+        model = {"schema_version": "2.0", "domain": "vision", "models": {"m": {}}}
+        result = self.run_cli(model, base=card())
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("document kind", result.stderr)
+
+    def test_invalid_benchmark_document(self):
+        doc = card()
+        entry_of(doc)["common"]["benchmark_type"] = "engineering"
+        result = self.run_cli(yaml_dump(doc))
+        self.assertNotEqual(result.returncode, 0)
+
+
+def yaml_dump(document):
+    import yaml
+
+    return yaml.safe_dump(document, sort_keys=False)
 
 
 
