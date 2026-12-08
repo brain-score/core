@@ -299,3 +299,81 @@ def test_parts_without_the_setting_are_recorded_and_no_part_count_without_a_neur
         session.respond(StreamEvent('behavior', 'cat', None, {}))
     attrs = measures.execution_attrs(record)
     assert attrs['layers_per_pass'] == 1 and 'neuroid_parts' not in attrs
+
+
+def test_a_numpy_integer_is_a_count_of_layers_in_the_session_and_in_the_plan():
+    from brainscore_core.execution_plan import ExecutionPlan
+    assert Session([], ['neural:cortex'], layers_per_pass=np.int64(2)).layers_per_pass == 2
+    assert ExecutionPlan(n_extraction_presentations=1, layers_per_pass=np.int64(2)).layers_per_pass == 2
+
+
+def test_join_events_joins_the_events_of_one_part_as_the_session_does():
+    from brainscore_core.streaming import PART_KEY, join_events
+    session = stimulus_session(_stimuli(), ['neural:cortex'], layers_per_pass=1)
+    LayeredSubject().participate(session)
+    early = [event for event in session.emitted if event.meta[PART_KEY] == 'early']
+    assert join_events('neural:cortex', early).identical(_layer(['a', 'b', 'c'], 'early', 3))
+    assert join_events('neural:cortex', session.emitted).identical(session.collect('neural:cortex'))
+
+
+def test_one_event_answers_are_joined_with_equal_neuroids_or_refused():
+    from brainscore_core.streaming import join_events
+    rows = [StreamEvent('neural:cortex', _layer([i], 'early', 3), None, {}) for i in 'ab']
+    assert join_events('neural:cortex', rows).sizes == {'presentation': 2, 'neuroid': 3}
+    other = StreamEvent('neural:cortex', _layer(['c'], 'late', 3), None, {})     # other neuroid identifiers
+    with pytest.raises(ValueError):
+        join_events('neural:cortex', rows + [other])
+
+
+@pytest.mark.parametrize('channel, metas, message', [
+    ('neural:cortex', [{'neuroid_part': 'early'}, {}], 'with meta'),                 # parted beside unparted
+    ('neural:cortex', [{}, {'neuroid_part': 'early'}], 'with meta'),
+    ('behavior', [{'neuroid_part': 'early'}], 'not a neural channel'),        # a part on a behavior channel
+    ('neural:cortex', [{'neuroid_part': ''}], 'non-empty str'),                     # a bad part name
+    ('neural:cortex', [{'neuroid_part': 1}], 'non-empty str'),
+])
+def test_join_events_refuses_what_a_session_refuses(channel, metas, message):
+    from brainscore_core.streaming import join_events
+    events = [StreamEvent(channel, _layer([i], 'early', 3), None, meta) for i, meta in zip('ab', metas)]
+    with pytest.raises(ValueError, match=message):
+        join_events(channel, events)
+
+
+@pytest.mark.parametrize('channel', ['behavior:choice', 'behavior:text', 'behavior:rating'])
+def test_join_events_refuses_a_behavior_channel_with_a_format(channel):
+    from brainscore_core.streaming import join_events
+    events = [StreamEvent(channel, value, None, {'stimulus_id': i}) for i, value in (('a', 'cat'), ('b', 'dog'))]
+    with pytest.raises(ValueError, match='collect'):
+        join_events(channel, events)
+
+
+def test_join_events_refuses_an_event_of_another_channel():
+    from brainscore_core.streaming import PART_KEY, join_events
+    events = [StreamEvent('neural:V1', _layer(['a'], 'early', 3), None, {PART_KEY: 'early'}),
+              StreamEvent('neural:IT', _layer(['a'], 'late', 2), None, {PART_KEY: 'late'})]
+    with pytest.raises(ValueError, match='neural:IT'):
+        join_events('neural:V1', events)
+
+
+def test_a_raw_value_of_one_trial_is_a_row_of_one_neuroid():
+    from brainscore_core.streaming import join_events
+    joined = join_events('neural:IT', [StreamEvent('neural:IT', np.float32(v), None, {'stimulus_id': i})
+                                       for i, v in (('a', 1), ('b', 2))])
+    assert joined.sizes == {'presentation': 2, 'neuroid': 1} and list(joined['stimulus_id'].values) == ['a', 'b']
+
+
+def test_the_streaming_driver_answers_a_runner_s_parts_as_the_table_driver_does():
+    from brainscore_core.streaming import PART_KEY
+    from brainscore_core.streaming_helpers import drive_neural_session_streaming
+
+    class Streaming(LayeredSubject):
+        def participate(self, session):
+            def runner(stimuli, *_):
+                ids = list(stimuli['stimulus_id'])
+                return {'neural:cortex': iter([(n, _layer(ids, n, w)) for n, w in LAYERS.items()])}
+            drive_neural_session_streaming(self, session, channel_runner=runner)
+    session = stimulus_session(_stimuli(), ['neural:cortex'], streaming=True, layers_per_pass=1)
+    Streaming().participate(session)
+    assert [event.meta[PART_KEY] for event in session.emitted] == ['early', 'late'] * 3
+    joined = session.collect('neural:cortex')
+    assert joined.sizes == {'presentation': 3, 'neuroid': 5} and list(joined['stimulus_id'].values) == ['a', 'b', 'c']

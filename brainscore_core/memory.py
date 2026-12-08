@@ -27,8 +27,7 @@ brainscore_core stays free of heavy dependencies -- torch is optional.
 """
 
 import logging
-import resource
-import sys
+import math
 import warnings
 from pathlib import Path
 from typing import Optional
@@ -47,29 +46,6 @@ class MemoryError(Exception):
     """
 
 
-def get_available_memory() -> int:
-    """
-    Returns available memory in bytes. Cross-platform.
-
-    - NVIDIA GPU: uses torch.cuda.mem_get_info()
-    - Apple Silicon MPS: uses psutil (MPS shares unified memory)
-    - CPU only: uses psutil
-    """
-    try:
-        import torch
-        if torch.cuda.is_available():
-            free, total = torch.cuda.mem_get_info()
-            return free
-        if hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
-            import psutil
-            return psutil.virtual_memory().available
-    except ImportError:
-        pass
-
-    import psutil
-    return psutil.virtual_memory().available
-
-
 def get_host_available_memory() -> int:
     """Available HOST (system) RAM in bytes: the host's available memory (psutil), or less when the process
     runs in a control group with a memory limit (a container, an AWS Batch job): then the smaller of the two,
@@ -78,10 +54,8 @@ def get_host_available_memory() -> int:
 
     The extraction-plan estimate models host-side numpy/sklearn arrays (the
     activation matrix and the metric design matrix), so it must be compared
-    against host RAM — not GPU VRAM. ``get_available_memory`` returns free VRAM
-    when CUDA is present, which is the wrong budget for the host-side plan (and
-    the plan does NOT model the GPU forward-pass working set — that is a separate,
-    unmodeled OOM failure mode).
+    against host RAM — not GPU VRAM (the plan does NOT model the GPU forward-pass
+    working set — that is a separate, unmodeled OOM failure mode).
     """
     import psutil
     available = psutil.virtual_memory().available
@@ -167,47 +141,6 @@ def _room(folder: Path, limit_name: str, usage_name: str, inactive_name: str) ->
         pass
     working = max(0, usage - inactive)
     return max(0, limit - working), limit, working
-
-
-def get_peak_memory() -> int:
-    """
-    Returns peak memory usage in bytes since last reset.
-    Cross-platform.
-    """
-    try:
-        import torch
-        if torch.cuda.is_available():
-            return torch.cuda.max_memory_allocated()
-    except ImportError:
-        pass
-
-    import psutil
-    return psutil.Process().memory_info().rss
-
-
-def reset_peak_memory() -> None:
-    """Reset peak memory tracking."""
-    try:
-        import torch
-        if torch.cuda.is_available():
-            torch.cuda.reset_peak_memory_stats()
-    except ImportError:
-        pass
-
-
-def _get_peak_rss() -> int:
-    """Cross-platform peak RSS (high-water mark) in bytes.
-
-    Uses resource.getrusage which tracks the maximum RSS since process start.
-    This captures transient spikes that psutil.Process().memory_info().rss misses
-    (RSS is point-in-time, peak RSS is the all-time max).
-
-    Linux: ru_maxrss is in KB. macOS: ru_maxrss is in bytes.
-    """
-    maxrss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    if sys.platform == 'linux':
-        return maxrss * 1024
-    return maxrss
 
 
 def _detect_metric_category(benchmark) -> str:
@@ -537,11 +470,13 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
     so an image-only model isn't handed a raw video row. Without them, records a
     SINGLE region at a time (see _probe_regions) over the raw stimulus set.
 
-    With ``layers_per_pass`` the probe asks the answer in parts, as the run does, keeps
-    no part (a source that keeps no history) and returns the width of the largest part.
+    The width is the count of neuroids (``_neuroid_size``) of the largest answer the benchmark holds at
+    one time: the whole answer, or with ``layers_per_pass`` the largest part (the probe then asks the answer
+    in parts, as the run does, and keeps no part: a source that keeps no history).
 
-    ``found`` (a dict, optional) receives ``probed`` (True) and ``itemsize``: the bytes of one value of the
-    response of the probe that gave the width (4 for float32, 2 for a half-precision model).
+    ``found`` (a dict, optional) receives ``probed`` (True), ``per_neuroid`` (the values of one neuroid in one
+    presentation: its time bins) and ``itemsize``: the bytes of one value of the response of the probe that
+    gave the width (4 for float32, 2 for a half-precision model).
 
     Returns (n_features, region_used), or (None, reason) when no region yields a
     readable width: the check then makes no estimate, says so in one warning line
@@ -587,15 +522,16 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
             continue
         shape = getattr(result, 'shape', None)
         width = None
-        if layers_per_pass is not None:                    # the parts: the neuroids, not the last axis
-            if result is not None and _neuroid_size(result) > 0:
-                width = _neuroid_size(result)
-        elif shape is not None and len(shape) >= 2 and int(shape[-1]) > 0:
-            width = int(shape[-1])
+        # The neuroids, not the last axis (an answer may end with its time bins), with or without parts.
+        if shape is not None and len(shape) >= 2 and _neuroid_size(result) > 0:
+            width = _neuroid_size(result)
         if width is not None:
             dtype = getattr(result, 'dtype', None)
             if found is not None:
                 found['probed'] = True
+                # the values of one neuroid in one presentation (its time bins): the held response holds them all
+                values = math.prod(int(n) for n in shape)
+                found['per_neuroid'] = max(1, values // (width * max(1, _presentations(result))))
                 if getattr(dtype, 'kind', None) in ('f', 'i', 'u', 'c'):
                     found['itemsize'] = int(dtype.itemsize)     # of the probe that gave the width
             return width, region
@@ -634,6 +570,12 @@ def _neuroid_size(payload) -> int:
         return int(sizes['neuroid'])
     shape = getattr(payload, 'shape', ())
     return int(shape[-1]) if len(shape) else 0
+
+
+def _presentations(payload) -> int:
+    """The count of presentations of a neural answer: its ``presentation`` axis, else the first axis."""
+    sizes = getattr(payload, 'sizes', None)
+    return int(sizes['presentation']) if sizes is not None and 'presentation' in sizes else int(payload.shape[0])
 
 
 def _held_item_size(probed: Optional[int], declared: int, states_copies: bool) -> int:
@@ -680,7 +622,6 @@ def _get_n_presentations(benchmark, stimulus_set):
 def check_memory(
     model: 'Subject',
     benchmark,
-    safety_factor: Optional[float] = None,
     feature_dim: Optional[int] = None,
 ) -> str:
     """
@@ -723,9 +664,11 @@ def check_memory(
 
     :param model: the model to check
     :param benchmark: the benchmark to check against
-    :param safety_factor: unused, kept for API compatibility.
-    :param feature_dim: optional explicit raw feature width (positive int). Fills
-        the raw width whether or not a plan is declared — it does NOT disable a plan.
+    :param feature_dim: optional explicit raw feature width (positive int): the neuroids of the
+        largest answer the benchmark holds at one time (one part when the plan states
+        ``layers_per_pass``), as a probe measures it. Fills the raw width whether or not a
+        plan is declared — it does NOT disable a plan. A declared width skips the probe: the
+        estimate counts the plan's ``activation_dtype_bytes`` (default 4) per value and one time bin.
     """
     probed = {}                                     # the item size of the probed response, when probed
 
@@ -745,29 +688,33 @@ def check_memory(
         raw_width = feature_dim if feature_dim is not None else plan.feature_width
         if raw_width is not None:
             feature_width = _validate_positive_int(raw_width, 'feature_dim')
-        else:
-            # probe for the raw width; touch the benchmark's stimulus set only if
-            # the plan gave no probe input of its own
+        # The copy the benchmark makes of its largest part (a float64 layer in a band of products): the width
+        # of that part is the held width when the plan asks parts; without parts, a probe of one layer at a
+        # time, or the declared width when one is declared (a declared width skips every probe: the whole
+        # answer, an upper bound of one layer).
+        probes_one_layer = (plan.part_copy_bytes is not None and plan.layers_per_pass is None
+                            and raw_width is None)
+        if raw_width is None:
+            # touch the benchmark's stimulus set only if the plan gave no probe input of its own
             probe_input = plan.probe_stimuli
             if callable(probe_input):           # the input this subject is shown
                 probe_input = probe_input(model)
             stim_fallback = (None if probe_input is not None
                              else _get_benchmark_stimulus_set(benchmark))
+        if raw_width is None:
             feature_width, detail = _probe_feature_dim(
                 model, benchmark, stim_fallback,
                 recording_target=plan.recording_target,
                 probe_stimuli=probe_input, layers_per_pass=plan.layers_per_pass, found=probed)
             if feature_width is None:
                 return f'not run: {detail}'  # probe failed; _probe_feature_dim already warned
-        # The copy the benchmark makes of its largest part (a float64 layer in a band of products): the width
-        # of that part is the probed width when the plan asks parts, else a probe of one layer at a time.
         part_width = None
         if plan.part_copy_bytes is not None:
             part_width = feature_width
-            if plan.layers_per_pass is None and raw_width is None:
+            if probes_one_layer:
                 part_width, _ = _probe_feature_dim(
                     model, benchmark, stim_fallback, recording_target=plan.recording_target,
-                    probe_stimuli=probe_input, layers_per_pass=1)
+                    probe_stimuli=probe_input, layers_per_pass=1, found=probed)
                 part_width = part_width or feature_width
         metric_obs = plan.resolved_metric_observations
         metric_fw = plan.resolved_metric_feature_width(feature_width)
@@ -803,10 +750,10 @@ def check_memory(
 
     n_targets = _get_n_targets(benchmark)
 
-    # Extraction: the held activation matrix (float32 on host). The transient factor
+    # Extraction: the held activation matrix (presentations x neuroids x time bins, on host). The transient factor
     # is a coarse scalar on the held matrix and is NOT an upper bound (a wide-input
     # video model spikes above output width) — heuristic, on both paths.
-    held_activations = n_presentations * feature_width * dtype_bytes
+    held_activations = n_presentations * feature_width * probed.get('per_neuroid', 1) * dtype_bytes
     extraction_transient = int(held_activations * EXTRACTION_TRANSIENT_FACTOR)
 
     # Metric workspace (float64 inside sklearn, with an allocator slack factor —

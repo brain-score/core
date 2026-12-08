@@ -409,7 +409,8 @@ def note_response(event, request=None, session=None) -> None:
         record._facts.answered.add(_session_key(session))
         note_session(session)
     channel = getattr(event, 'channel', None)
-    part = (getattr(event, 'meta', None) or {}).get('neuroid_part')
+    from brainscore_core.streaming import PART_KEY      # streaming imports this module
+    part = (getattr(event, 'meta', None) or {}).get(PART_KEY)
     if (record is not None and (part is not None or getattr(session, 'layers_per_pass', None) is not None)
             and _is_neural(channel)):
         record._facts.parts.setdefault((_session_key(session), channel), set()).add(part)

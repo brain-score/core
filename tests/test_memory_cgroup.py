@@ -97,3 +97,4 @@ def test_the_messages_are_as_before_with_no_limit(monkeypatch, caplog):
         'Available host RAM: 0.8 GB. This APPROXIMATE estimate' in refusal
     assert 'control group' not in refusal and 'control group' not in estimate
     assert 'utilization). ' in estimate
+

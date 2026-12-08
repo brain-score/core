@@ -6,6 +6,7 @@ import re
 from typing import Any, Callable, Iterable, Iterator, Mapping, Optional
 
 from brainscore_core._evaluation.measures import note_response
+from brainscore_core.execution_plan import _positive_int
 
 
 _FAMILY_RE = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -133,7 +134,7 @@ def _with_trial_memory(events: Iterable[Any], memory: str = 'none') -> Iterator[
 STREAM_NAME_KEY = 'camera'
 
 # A neural answer in parts names its part here (``Session(..., layers_per_pass=...)``).
-_PART_KEY = 'neuroid_part'
+PART_KEY = 'neuroid_part'
 
 
 class NamedStreams(dict):
@@ -283,10 +284,8 @@ class Session(Source):
         # A measurement setting, as time_bins: answer a neural channel in parts of at most this many
         # layers (meta['neuroid_part']), so that a caller that reads the parts as they come holds one
         # part at a time. None (the default): one answer. A subject may answer in one event anyway.
-        if layers_per_pass is not None and (isinstance(layers_per_pass, bool)
-                                            or not isinstance(layers_per_pass, int) or layers_per_pass < 1):
-            raise ValueError(f'layers_per_pass must be a positive int or None; got {layers_per_pass!r}.')
-        self.layers_per_pass = layers_per_pass
+        # The one check of ExecutionPlan.layers_per_pass too (a NumPy integer is an integer).
+        self.layers_per_pass = None if layers_per_pass is None else _positive_int(layers_per_pass, 'layers_per_pass')
         # Per-measurement settings a legacy facade attaches (trial count, variance
         # request, recording type, legacy text). None when the session has none.
         self.settings = settings
@@ -558,21 +557,8 @@ class Session(Source):
         channel that is not neural, a part that is not an assembly over ``presentation`` and ``neuroid``, and,
         on one channel, an answer with a part beside one without. Returns whether the answer has a part; the
         session notes it only after the source accepts the answer."""
-        part = (event.meta or {}).get(_PART_KEY)
-        if part is not None or _PART_KEY in (event.meta or {}):
-            if not isinstance(part, str) or not part:
-                raise ValueError(f"meta[{_PART_KEY!r}] must be a non-empty str; got {part!r}.")
-            if parse_channel(event.channel)[0] != 'neural':
-                raise ValueError(f"meta[{_PART_KEY!r}] is a part of the neuroids of a neural answer; "
-                                 f"{event.channel!r} is not a neural channel.")
-            if not {'presentation', 'neuroid'} <= set(getattr(event.payload, 'dims', ())):
-                raise ValueError(f"{event.channel}: an answer in parts is an assembly over presentation and "
-                                 f"neuroid; got {type(event.payload).__name__} with dims "
-                                 f"{getattr(event.payload, 'dims', None)}.")
-        parted = self._parted.get(event.channel, part is not None)
-        if parted != (part is not None):
-            raise ValueError(f"Channel {event.channel!r} has answers with meta[{_PART_KEY!r}] and answers "
-                             "without it. Answer a channel in parts or in one event per trial, not both.")
+        part = _part_of(event.channel, event)
+        _check_not_mixed(event.channel, self._parted.get(event.channel, part is not None), part is not None)
         return part is not None
 
     def _check_answered_once(self, event: StreamEvent) -> list:
@@ -597,7 +583,7 @@ class Session(Source):
         if not (self.one_answer_per_trial and self._trial):
             return []
         trial = self._trial
-        answer = (event.channel, (event.meta or {}).get(_PART_KEY))
+        answer = (event.channel, (event.meta or {}).get(PART_KEY))
         rows = event.payload.sizes['presentation'] if answer[1] is not None else 1
         if event.meta and 'stimulus_index' in event.meta:
             # The label can repeat across rows: prefer the open trial, then
@@ -670,29 +656,82 @@ class Session(Source):
         if _addressed_behavior(channel) and events:
             from .response_formats import _collect
             return _collect(channel, [event.payload for event in events])
-        if not events:
-            raise ValueError(f'No emitted events for channel {channel!r}.')
         family, _ = parse_channel(channel)
-        if self._parted.get(channel):
-            return _join_parts(channel, events)
-        if family in ('neural', 'behavior'):
-            from brainscore_core._sessions.payloads import _collect_behavior_events, _collect_neural_events
-            if all('presentation' in getattr(event.payload, 'dims', ()) for event in events):
-                if len(events) == 1:
-                    return events[0].payload
-                if family == 'behavior':
-                    from .response_formats import _check_one_record
-                    _check_one_record(channel, [event.payload for event in events])
-                import xarray as xr
-                return xr.concat([event.payload for event in events], dim='presentation')
-            return (_collect_neural_events(channel, events) if family == 'neural'
-                    else _collect_behavior_events(events))
+        if family in ('neural', 'behavior') or not events:
+            return join_events(channel, events)
         if family == 'perturbation':
             if len(events) != 1:
                 raise ValueError(f"Expected one emitted event for channel {channel!r}; got {len(events)}.")
             event = events[0]
             return event.payload if event.payload is not None else event.meta.get('handle_id')
         return events
+
+
+def _part_of(channel: str, event: StreamEvent) -> Optional[str]:
+    """The part an answer names (``meta[PART_KEY]``), or None. Refuses a malformed part: not a non-empty
+    ``str``, on a channel that is not neural, or on a payload that is not an assembly over ``presentation`` and
+    ``neuroid``."""
+    meta = event.meta or {}
+    if PART_KEY not in meta:
+        return None
+    part = meta[PART_KEY]
+    if not isinstance(part, str) or not part:
+        raise ValueError(f"meta[{PART_KEY!r}] must be a non-empty str; got {part!r}.")
+    if parse_channel(channel)[0] != 'neural':
+        raise ValueError(f"meta[{PART_KEY!r}] is a part of the neuroids of a neural answer; "
+                         f"{channel!r} is not a neural channel.")
+    if not {'presentation', 'neuroid'} <= set(getattr(event.payload, 'dims', ())):
+        raise ValueError(f"{channel}: an answer in parts is an assembly over presentation and "
+                         f"neuroid; got {type(event.payload).__name__} with dims "
+                         f"{getattr(event.payload, 'dims', None)}.")
+    return part
+
+
+def _check_not_mixed(channel: str, parted: bool, has_part: bool) -> None:
+    if parted != has_part:
+        raise ValueError(f"Channel {channel!r} has answers with meta[{PART_KEY!r}] and answers "
+                         "without it. Answer a channel in parts or in one event per trial, not both.")
+
+
+def join_events(channel: str, events: list) -> Any:
+    """The answers (``StreamEvent``s) of one ``neural`` or ``behavior`` channel as one assembly, as
+    ``Session.collect`` joins them; for a caller that reads the events as they come (``observe``) and joins
+    them itself, for example one part at a time. Every event must be on ``channel``. A behavior channel with a
+    format (``behavior:choice``) is refused: only ``Session.collect`` joins its checked and stored answers.
+
+    Answers in parts (``meta[PART_KEY]``) are joined by ``_join_parts``. Other answers that are assemblies over
+    ``presentation`` are joined along ``presentation``; a neural answer with ``join='exact'`` (equal coordinates on
+    every other axis, or ``ValueError``), a behavior answer of one record. Raw answers of one trial are rows:
+    a neural row is a 1-D array (a 0-d value is one neuroid), named by its ``meta['stimulus_id']``.
+    """
+    if not events:
+        raise ValueError(f'No emitted events for channel {channel!r}.')
+    family, _ = parse_channel(channel)
+    if family not in ('neural', 'behavior'):
+        raise ValueError(f'join_events joins neural and behavior answers; got the channel {channel!r}.')
+    if _addressed_behavior(channel):
+        raise ValueError(f'{channel}: only Session.collect joins the answers of a behavior channel with a '
+                         'format, since the session checks and stores each answer in its schema.')
+    for event in events:
+        if event.channel != channel:
+            raise ValueError(f'join_events({channel!r}): an event is on the channel {event.channel!r}.')
+    parts = [_part_of(channel, event) for event in events]      # the checks of a session, for a direct call
+    if any(part is not None for part in parts):
+        for part in parts:
+            _check_not_mixed(channel, True, part is not None)
+        return _join_parts(channel, events)
+    from brainscore_core._sessions.payloads import _collect_behavior_events, _collect_neural_events
+    if all('presentation' in getattr(event.payload, 'dims', ()) for event in events):
+        if len(events) == 1:
+            return events[0].payload
+        import xarray as xr
+        payloads = [event.payload for event in events]
+        if family == 'behavior':
+            from .response_formats import _check_one_record
+            _check_one_record(channel, payloads)
+            return xr.concat(payloads, dim='presentation')
+        return xr.concat(payloads, dim='presentation', join='exact')
+    return _collect_neural_events(channel, events) if family == 'neural' else _collect_behavior_events(events)
 
 
 def _join_parts(channel: str, events: list) -> Any:
@@ -705,7 +744,7 @@ def _join_parts(channel: str, events: list) -> Any:
     import xarray as xr
     by_part: dict = {}
     for event in events:
-        by_part.setdefault(event.meta[_PART_KEY], []).append(event.payload)
+        by_part.setdefault(event.meta[PART_KEY], []).append(event.payload)
     # join='exact': the events of a part, and then the parts, must have equal coordinates on every other axis.
     joined = {part: payloads[0] if len(payloads) == 1 else xr.concat(payloads, dim='presentation', join='exact')
               for part, payloads in by_part.items()}

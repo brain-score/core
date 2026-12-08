@@ -25,14 +25,17 @@ class Layered(Subject):
     identifier = 'layered'
     in_channels, out_channels, required_channels = {'vision:image'}, {'neural:cortex'}, set()
 
-    def __init__(self, dtype='float32', on_answer=None):
-        self.dtype, self.on_answer = dtype, on_answer
+    def __init__(self, dtype='float32', on_answer=None, time_bins=0):
+        self.dtype, self.on_answer, self.time_bins = dtype, on_answer, time_bins
 
     def _layer(self, ids, name):
         width = WIDTHS[name]
-        return NeuroidAssembly(np.zeros((len(ids), width), dtype=self.dtype), dims=['presentation', 'neuroid'],
-                               coords={'stimulus_id': ('presentation', ids), 'image': ('presentation', ids),
-                                       'layer': ('neuroid', [name] * width)})
+        layer = NeuroidAssembly(np.zeros((len(ids), width), dtype=self.dtype), dims=['presentation', 'neuroid'],
+                                coords={'stimulus_id': ('presentation', ids), 'image': ('presentation', ids),
+                                        'layer': ('neuroid', [name] * width)})
+        if self.time_bins:      # the time bins as the last axis: (presentation, neuroid, time_bin)
+            layer = layer.expand_dims(time_bin=[f'{t}' for t in range(self.time_bins)], axis=2)
+        return layer
 
     def participate(self, session):
         if self.on_answer:
@@ -139,3 +142,27 @@ def test_the_copy_of_the_largest_layer_is_counted_with_its_width(caplog):
 def test_the_new_fields_are_counts_of_bytes(fields):
     with pytest.raises(ValueError):
         ExecutionPlan(n_extraction_presentations=1, **fields)
+
+
+@pytest.mark.parametrize('layers_per_pass, held', [(None, 40.0), (1, 24.0)])
+def test_the_held_response_counts_the_time_bins_of_each_neuroid(layers_per_pass, held, caplog):
+    # 5 neuroids in 2 layers (the widest 3), 2 time bins as the last axis: 10^9 x neuroids x 2 bins x 4 bytes.
+    _, line = _estimate(Layered(time_bins=2), _benchmark(layers_per_pass=layers_per_pass), caplog)
+    assert f'held activations: {held} GB' in line
+
+
+def test_a_declared_width_with_parts_is_the_width_of_one_part_as_a_probe_finds_it(caplog):
+    # The widest part (one layer of 3 units) in float32: declared or probed, the same held response.
+    _, probed = _estimate(Layered(), _benchmark(layers_per_pass=1), caplog)
+    _, declared = _estimate(Layered(), _benchmark(layers_per_pass=1, feature_width=3), caplog)
+    assert 'held activations: 12.0 GB' in probed and 'held activations: 12.0 GB' in declared
+
+
+def test_a_declared_width_skips_the_probe_and_bounds_the_copy_of_the_largest_layer(caplog):
+    # The declared width (5) is the whole answer and skips every probe: the subject never takes part, and the
+    # float64 copy counts the declared width (an upper bound of the widest layer), not a probed layer.
+    def refuse():
+        raise AssertionError('a declared width must not probe the subject')
+    _, line = _estimate(Layered(on_answer=refuse), _benchmark(part_copy_bytes=8, feature_width=5), caplog)
+    assert 'copy of the largest part: 40.0 GB' in line and 'held activations: 20.0 GB' in line
+    assert not any('could NOT run' in record.getMessage() for record in caplog.records)

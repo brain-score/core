@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from typing import Any, Callable, List, Optional, Sequence, Tuple, Union
 import numpy as np
 from ..contract import TaskContext
-from ..streaming import BEGIN, CONTROL_CHANNEL, Session, StreamEvent, parse_channel
+from ..streaming import BEGIN, CONTROL_CHANNEL, PART_KEY, Session, StreamEvent, parse_channel
 from ..events import StateChange
 from ..compatibility import ExecutionNotFeasibleError
 from .environment import EnvironmentSource, drive_environment_session
@@ -72,15 +72,22 @@ def drive_neural_session(
         else:
             output = subject.process(stimuli)
         outputs = demultiplex_neural_output(output, channel_regions)
+    # one answer for the whole table has no time (rule 4.2)
+    _respond_neural(session, outputs, None, {"driver": driver})
+
+
+def _respond_neural(session, outputs, t_ms, meta: dict) -> None:
+    """Answer each ``(channel, region, output)``; an output that is an iterator gives the channel's answer in
+    parts (``session.layers_per_pass``): each item ``(part, assembly)`` is answered as it comes, with
+    ``meta[PART_KEY] = part``, and is not held while the next part is recorded."""
     for channel, region, channel_output in outputs:
-        meta = {"driver": driver, "record": region}
-        # one answer for the whole table has no time (rule 4.2)
+        own = {**meta, "record": region}
         if isinstance(channel_output, Iterator):
             for part, payload in channel_output:
-                session.respond(StreamEvent(channel, payload, None, {**meta, "neuroid_part": part}))
-                del payload         # not held while the next part is recorded
+                session.respond(StreamEvent(channel, payload, t_ms, {**own, PART_KEY: part}))
+                del payload
         else:
-            session.respond(StreamEvent(channel, channel_output, None, meta))
+            session.respond(StreamEvent(channel, channel_output, t_ms, own))
 
 
 def _neural_channel_regions(session, driver: str) -> List[Tuple[str, str]]:
@@ -232,18 +239,8 @@ def drive_neural_session_streaming(
                        for channel, region in channel_regions]
         else:
             outputs = demultiplex_neural_output(subject.process(stimuli), channel_regions)
-        for channel, region, channel_output in outputs:
-            session.respond(StreamEvent(
-                channel=channel,
-                payload=channel_output,
-                t_ms=t_ms,
-                meta={
-                    "driver": driver,
-                    "record": region,
-                    "stream_index": stream_index,
-                    "streaming": True,
-                },
-            ))
+        _respond_neural(session, outputs, t_ms,
+                        {"driver": driver, "stream_index": stream_index, "streaming": True})
         stream_index += 1
 
     for stimuli, t_ms in _stream_rows(session, on_begin):
