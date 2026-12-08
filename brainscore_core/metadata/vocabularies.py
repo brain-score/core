@@ -179,7 +179,12 @@ def is_other(value):
 
 
 def vocabulary_warnings(document):
-    """List unlisted dataset and license values; never raises for them."""
+    """List unlisted dataset and license values; never raises for them.
+
+    A benchmark document gets the warnings of ``benchmark_warnings``.
+    """
+    if "benchmarks" in document:
+        return benchmark_warnings(document)
     warnings = []
     for model, entry in document["models"].items():
         for path in DATASET_PATHS:
@@ -273,3 +278,45 @@ TASK_WORDS = {
     ),
 }
 
+
+def benchmark_warnings(document):
+    """List the warnings of a validated benchmark document; never raises for them."""
+    from .benchmarks import FIELD_SPECS, companion, has_key
+
+    warnings = []
+    for identifier, entry in document["benchmarks"].items():
+        for path in FIELD_SPECS:
+            if not has_key(entry, path):
+                continue
+            value = get_path(entry, path)
+            if path in BENCHMARK_TOKENS and value == OTHER:
+                warnings.append(
+                    f"{identifier} {path}: 'other' is not a listed word; "
+                    "add the word to the vocabulary or explain it in the description"
+                )
+            if path in TASK_WORDS:
+                for word in companion(entry, path, "tags") or []:
+                    if word not in TASK_WORDS[path]:
+                        warnings.append(
+                            f"{identifier} {path}_tags: task word {word!r} is not listed"
+                        )
+            description = companion(entry, path, "description")
+            if (
+                value is not None
+                and description is not None
+                and description.strip() == str(value).strip()
+            ):
+                warnings.append(
+                    f"{identifier} {path}_description: equal to its value; remove it"
+                )
+        used = {
+            ref
+            for assertion in entry.get("assertions", [])
+            for ref in assertion.get("sources", [])
+        }
+        for name in entry.get("sources", {}):
+            if name not in used:
+                warnings.append(
+                    f"{identifier} sources: {name!r} is not used by an assertion"
+                )
+    return warnings

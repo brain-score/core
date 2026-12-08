@@ -3,8 +3,9 @@
 import unittest
 from copy import deepcopy
 
-from brainscore_core.metadata import benchmarks
+from brainscore_core.metadata import benchmarks, validate
 from brainscore_core.metadata.policy import verified_changes
+from brainscore_core.metadata.vocabularies import benchmark_warnings, vocabulary_warnings
 from test_benchmark_contract import card, entry_of, minimum_record
 
 PATHS = benchmarks.FIELD_SPECS
@@ -78,6 +79,25 @@ class VerifiedChangesTests(unittest.TestCase):
     def test_no_change(self):
         before = entry_of(card())
         self.assertEqual(changes(before, deepcopy(before)), [])
+
+
+class WarningTests(unittest.TestCase):
+    def test_vocabulary_warnings_dispatch(self):
+        self.assertEqual(vocabulary_warnings(validate(card())), [])
+        self.assertEqual(benchmark_warnings(validate(minimum_record())), [])
+
+    def test_each_warning(self):
+        doc = card()
+        entry = entry_of(doc)
+        entry["subjects"]["species"] = "other"
+        entry["subjects"]["task_during_recording"] = "Passive fixation"
+        entry["subjects"]["task_during_recording_tags"] = ["passive-viewing", "eye-tracking"]
+        entry["subjects"]["number_of_subjects_description"] = "2"
+        entry["sources"]["unused"] = {"kind": "other", "citation": "x"}
+        warnings = vocabulary_warnings(validate(doc))
+        self.assertEqual(len(warnings), 4, warnings)
+        for text in ("'other'", "'eye-tracking'", "number_of_subjects_description", "'unused'"):
+            self.assertTrue(any(text in w for w in warnings), text)
 
 
 
