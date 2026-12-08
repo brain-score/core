@@ -6,6 +6,10 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Mapping, Optional, Set, Tuple
 
+__all__ = [
+    'required_traits_for', 'TaskContext', 'Subject',
+]
+
 
 if TYPE_CHECKING:
     from .streaming import Session

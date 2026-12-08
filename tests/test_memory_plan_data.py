@@ -13,7 +13,7 @@ import xarray as xr
 from brainscore_core import Subject
 from brainscore_core import memory
 from brainscore_core.execution_plan import ExecutionPlan
-from brainscore_core.streaming_helpers import drive_neural_session
+from brainscore_core.session_drivers import drive_neural_session
 from brainscore_core.supported_data_standards.brainio.assemblies import NeuroidAssembly
 from brainscore_core.supported_data_standards.brainio.stimuli import StimulusSet
 

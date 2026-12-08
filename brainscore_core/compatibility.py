@@ -52,6 +52,13 @@ from brainscore_core.io_catalog import canonical_modality, modalities_to_input_c
 from brainscore_core.contract import Subject
 from brainscore_core.streaming import CONTROL_CHANNEL, channel_declared, parse_channel
 
+__all__ = [
+    'CompatibilityError', 'ExecutionNotFeasibleError', 'CompatibilityWarning', 'ensure_legacy_benchmark_modalities',
+    'CompatibilityMatch', 'check_channel_compatibility', 'benchmark_input_channels',
+    'benchmark_required_input_channels', 'benchmark_accepted_input_channels', 'benchmark_requested_output_channels',
+    'validate_channels', 'check_compatibility',
+]
+
 
 class CompatibilityError(Exception):
     """Raised when the declarations of a subject and a benchmark do not fit.

@@ -556,14 +556,14 @@ class TestRequestedNeuralChannels:
             {'stimulus_id': 'a', 'image_file_name': 'a.png'}]))
 
     def test_several_channels_stay_one_channel_per_region(self):
-        from brainscore_core.streaming_helpers import (
-            stimulus_session, session_outputs)
+        from brainscore_core.streaming_helpers import stimulus_session
+        from brainscore_core.session_drivers import session_outputs
         session = stimulus_session(self._stimuli(), ['neural:V4', 'neural:IT'])
         assert session_outputs(session) == ['neural:V4', 'neural:IT']
 
     def test_single_channel_unchanged(self):
-        from brainscore_core.streaming_helpers import (
-            stimulus_session, session_outputs)
+        from brainscore_core.streaming_helpers import stimulus_session
+        from brainscore_core.session_drivers import session_outputs
         session = stimulus_session(self._stimuli(), ['neural:IT'])
         assert session_outputs(session) == ['neural:IT']
 
@@ -654,7 +654,7 @@ class TestPublicSessionHelpers:
         assert list(rebuilt['image_path']) == ['a.png']
 
     def test_drive_neural_session_one_process_call_with_time_bins(self):
-        from brainscore_core.streaming_helpers import drive_neural_session
+        from brainscore_core.session_drivers import drive_neural_session
         stimuli = _stimulus_set()
         output = _assembly()
         subject = _TypedSubject(output)
@@ -668,7 +668,7 @@ class TestPublicSessionHelpers:
         assert event.meta == {'driver': 'interact', 'record': 'IT'}
 
     def test_drive_neural_session_refuses_variance_before_compute(self):
-        from brainscore_core.streaming_helpers import drive_neural_session
+        from brainscore_core.session_drivers import drive_neural_session
         subject = _TypedSubject()
         session = stimulus_session(_stimulus_set(), ['neural:IT'])
         session.settings = {'require_variance': True, 'number_of_trials': 3}
@@ -678,7 +678,7 @@ class TestPublicSessionHelpers:
         assert session.emitted == []
 
     def test_drive_behavior_session_starts_task_once_and_scores_the_task_table(self):
-        from brainscore_core.streaming_helpers import drive_behavior_session
+        from brainscore_core.session_drivers import drive_behavior_session
         scored = _stimulus_set()
         context = TaskContext(task_type='probabilities', label_set=['a', 'b'],
                               fitting_stimuli=_stimulus_set(),
@@ -698,7 +698,7 @@ class TestPublicSessionHelpers:
         assert event.meta == {'driver': 'interact', 'task_type': 'probabilities'}
 
     def test_drive_behavior_session_refuses_variance_before_compute(self):
-        from brainscore_core.streaming_helpers import drive_behavior_session
+        from brainscore_core.session_drivers import drive_behavior_session
         context = TaskContext(task_type='probabilities')
         subject = _TypedSubject()
         session = stimulus_session(_stimulus_set(), ['behavior'], context)

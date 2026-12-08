@@ -35,6 +35,11 @@ from typing import Optional
 from brainscore_core.execution_plan import ExecutionPlan, _positive_int as _validate_positive_int
 from brainscore_core.contract import Subject
 
+__all__ = [
+    'MemoryError', 'get_available_memory', 'get_host_available_memory', 'SAFETY_FACTORS', 'estimate_metric_memory',
+    'ACTIVATION_DTYPE_BYTES', 'EXTRACTION_TRANSIENT_FACTOR', 'PIPELINE_OVERHEAD', 'check_memory',
+]
+
 logger = logging.getLogger('brainscore_core.memory')
 
 class MemoryError(Exception):

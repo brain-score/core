@@ -6,8 +6,10 @@ import pytest
 
 from brainscore_core.contract import TaskContext
 from brainscore_core.streaming import Session, StreamEvent
-from brainscore_core.streaming_helpers import (
-    drive_behavior_session_streaming, drive_neural_session, drive_typed_session, stimulus_session)
+from brainscore_core.streaming_helpers import stimulus_session
+from brainscore_core.session_drivers import (
+    drive_behavior_session_streaming, drive_neural_session, drive_typed_session,
+)
 from brainscore_core.supported_data_standards.brainio.assemblies import BehavioralAssembly, NeuroidAssembly
 from brainscore_core.compatibility import ExecutionNotFeasibleError
 from brainscore_core.supported_data_standards.brainio.stimuli import StimulusSet

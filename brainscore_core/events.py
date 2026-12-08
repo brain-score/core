@@ -4,6 +4,10 @@ from .streaming import StreamEvent
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Union
 
+__all__ = [
+    'Selection', 'Perturbation', 'StateChange', 'PerturbationApplied', 'InputEvent', 'OutputEvent',
+]
+
 if TYPE_CHECKING:  # annotation-only; resolved against the vendored brainio
     from brainscore_core.supported_data_standards.brainio.assemblies import (
         NeuroidAssembly, BehavioralAssembly)

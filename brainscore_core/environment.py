@@ -8,6 +8,10 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
+__all__ = [
+    'ArraySpec', 'DiscreteSpec', 'TextSpec', 'MappingSpec', 'ActionSpec',
+]
+
 
 @dataclass(frozen=True)
 class ArraySpec:

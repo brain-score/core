@@ -8,11 +8,9 @@ import pytest
 
 from brainscore_core.contract import TaskContext, required_traits_for
 from brainscore_core.streaming import StreamEvent
-from brainscore_core.streaming_helpers import (
-    drive_behavior_session,
-    drive_behavior_session_streaming,
-    drive_neural_session,
-    stimulus_session,
+from brainscore_core.streaming_helpers import stimulus_session
+from brainscore_core.session_drivers import (
+    drive_behavior_session, drive_behavior_session_streaming, drive_neural_session,
 )
 from brainscore_core.supported_data_standards.brainio.assemblies import (
     BehavioralAssembly,
@@ -207,7 +205,7 @@ def test_a_subject_that_declares_the_family_receives_the_change():
     """The event is on the plain 'lesion' channel, so the declared family matches it."""
     from brainscore_core._sessions.buffered import _state_change_session
     from brainscore_core.events import Perturbation, PerturbationApplied, Selection, StateChange
-    from brainscore_core.streaming_helpers import drive_state_change_session
+    from brainscore_core.session_drivers import drive_state_change_session
     change = StateChange(kind='ablation', target=Selection(layer='blocks.1'),
                          perturbation=Perturbation(kind='zero'))
     session = _state_change_session(change).declare_inputs({'lesion'})
@@ -261,7 +259,7 @@ def test_behavioral_response_without_stimuli_raises_before_participate():
 def test_a_subject_that_does_not_declare_the_family_never_receives_the_change():
     from brainscore_core._sessions.buffered import _state_change_session
     from brainscore_core.events import Perturbation, Selection, StateChange
-    from brainscore_core.streaming_helpers import drive_state_change_session
+    from brainscore_core.session_drivers import drive_state_change_session
     change = StateChange(kind='ablation', target=Selection(layer='blocks.1'),
                          perturbation=Perturbation(kind='zero'))
     session = _state_change_session(change).declare_inputs({'text', 'stimulation'})

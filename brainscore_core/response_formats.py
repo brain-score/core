@@ -51,6 +51,10 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
+__all__ = [
+    'argmax', 'softmax', 'softmax_argmax', 'response_record',
+]
+
 _TOLERANCE = 1e-4          # absolute, on the sum of a probability row
 _LOG_TOLERANCE = 1e-6      # nats: a log probability up to this far above 0 is a rounded 0
 _CONVERSIONS = ('argmax', 'softmax', 'softmax_argmax')

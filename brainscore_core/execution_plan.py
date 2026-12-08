@@ -15,6 +15,10 @@ Kept dependency-free (dataclasses + typing only) so ``brainscore_core`` stays li
 from dataclasses import dataclass
 from typing import Any, Optional
 
+__all__ = [
+    'ExecutionPlan',
+]
+
 _VALID_METRIC_CATEGORIES = {'pls', 'ridge', 'ridgecv', 'rsa', 'behavioral'}
 
 

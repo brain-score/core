@@ -15,13 +15,8 @@ from brainscore_core.compatibility import ExecutionNotFeasibleError
 from brainscore_core.contract import Subject, TaskContext
 from brainscore_core.responses import Choice
 from brainscore_core.streaming import Session, StreamEvent, check_event
-from brainscore_core.streaming_helpers import (
-    behavioral_response,
-    drive_neural_session,
-    drive_neural_session_streaming,
-    drive_typed_session,
-    stimulus_session,
-)
+from brainscore_core.streaming_helpers import behavioral_response, stimulus_session
+from brainscore_core.session_drivers import drive_neural_session, drive_neural_session_streaming, drive_typed_session
 from brainscore_core.supported_data_standards.brainio.assemblies import NeuroidAssembly
 from brainscore_core.supported_data_standards.brainio.stimuli import StimulusSet
 

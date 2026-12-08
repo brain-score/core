@@ -8,8 +8,8 @@ from brainscore_core import Subject
 from brainscore_core._evaluation import measures
 from brainscore_core.memory import _largest_part
 from brainscore_core.streaming import Session, StreamEvent
-from brainscore_core.streaming_helpers import (drive_neural_session, neural_response,
-                                               stimulus_session)
+from brainscore_core.streaming_helpers import neural_response, stimulus_session
+from brainscore_core.session_drivers import drive_neural_session
 from brainscore_core.supported_data_standards.brainio.assemblies import NeuroidAssembly
 
 LAYERS = {'early': 3, 'late': 2}
@@ -365,7 +365,7 @@ def test_a_raw_value_of_one_trial_is_a_row_of_one_neuroid():
 
 def test_the_streaming_driver_answers_a_runner_s_parts_as_the_table_driver_does():
     from brainscore_core.streaming import PART_KEY
-    from brainscore_core.streaming_helpers import drive_neural_session_streaming
+    from brainscore_core.session_drivers import drive_neural_session_streaming
 
     class Streaming(LayeredSubject):
         def participate(self, session):

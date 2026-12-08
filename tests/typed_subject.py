@@ -23,7 +23,7 @@ class TypedSubject(Subject):
         raise NotImplementedError(f'{type(self).__name__} defines no process()')
 
     def participate(self, session) -> None:
-        from brainscore_core.streaming_helpers import drive_typed_session
+        from brainscore_core.session_drivers import drive_typed_session
         drive_typed_session(self, session)
 
     def start_task(self, task) -> None:

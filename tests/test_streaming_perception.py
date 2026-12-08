@@ -93,7 +93,7 @@ def _request_two_regions(session):
 
 @pytest.mark.unit
 def test_batch_multi_region_records_once_and_demultiplexes_channels():
-    from brainscore_core.streaming_helpers import drive_neural_session
+    from brainscore_core.session_drivers import drive_neural_session
 
     subject = _MultiRegionSubject()
     session = _request_two_regions(stimulus_session(_stimulus_set(3), ['neural:early']))
@@ -113,7 +113,7 @@ def test_batch_multi_region_records_once_and_demultiplexes_channels():
 
 @pytest.mark.unit
 def test_streaming_multi_region_records_once_and_demultiplexes_each_window():
-    from brainscore_core.streaming_helpers import drive_neural_session_streaming
+    from brainscore_core.session_drivers import drive_neural_session_streaming
 
     subject = _MultiRegionSubject()
     session = _request_two_regions(stimulus_session(_stimulus_set(3), ['neural:early'], streaming=True))
@@ -147,7 +147,7 @@ def test_streaming_multi_region_rejects_missing_layer_provenance():
     subject = _MissingLayerSubject()
     session = _request_two_regions(stimulus_session(_stimulus_set(1), ['neural:early']))
 
-    from brainscore_core.streaming_helpers import drive_neural_session
+    from brainscore_core.session_drivers import drive_neural_session
     with pytest.raises(ValueError, match="per-neuroid 'layer' coordinate"):
         drive_neural_session(subject, session)
 
@@ -156,7 +156,7 @@ def test_streaming_multi_region_rejects_missing_layer_provenance():
 def test_streaming_session_processes_one_stimulus_at_a_time():
     subject = _CountingSubject()
     session = stimulus_session(_stimulus_set(4), ['neural:IT'], streaming=True)
-    from brainscore_core.streaming_helpers import drive_neural_session_streaming
+    from brainscore_core.session_drivers import drive_neural_session_streaming
     drive_neural_session_streaming(subject, session)
     # four stimuli -> four separate process() calls, each of exactly one row
     assert subject.call_sizes == [1, 1, 1, 1]
@@ -186,7 +186,7 @@ def test_streaming_session_never_materializes_the_whole_stream():
             processed.append(len(stimuli))
             return super().process(stimuli)
 
-    from brainscore_core.streaming_helpers import drive_neural_session_streaming
+    from brainscore_core.session_drivers import drive_neural_session_streaming
     drive_neural_session_streaming(_LeadSubject(), session)
     assert len(processed) == 50
 
@@ -195,7 +195,7 @@ def test_streaming_session_never_materializes_the_whole_stream():
 def test_streaming_emits_one_output_event_per_input():
     subject = _CountingSubject()
     session = stimulus_session(_stimulus_set(3), ['neural:IT'], streaming=True)
-    from brainscore_core.streaming_helpers import drive_neural_session_streaming
+    from brainscore_core.session_drivers import drive_neural_session_streaming
     drive_neural_session_streaming(subject, session)
     emitted = [e for e in session.emitted if e.channel == 'neural:IT']
     assert len(emitted) == 3
@@ -210,8 +210,7 @@ def test_streaming_and_batch_agree():
     This is the claim that makes Tier 1 worth having: the streaming path is an
     interface change, not a scientific one.
     """
-    from brainscore_core.streaming_helpers import (
-        drive_neural_session_streaming, drive_neural_session)
+    from brainscore_core.session_drivers import drive_neural_session_streaming, drive_neural_session
 
     stim = _stimulus_set(5)
 
@@ -244,7 +243,7 @@ def test_streaming_preserves_presentation_metadata():
             return super().process(stimuli)
 
     session = stimulus_session(stim, ['neural:IT'], streaming=True)
-    from brainscore_core.streaming_helpers import drive_neural_session_streaming
+    from brainscore_core.session_drivers import drive_neural_session_streaming
     drive_neural_session_streaming(_MetaSubject(), session)
     assert 'object_name' in seen['columns'], (
         "streamed rows lost presentation metadata; metrics keyed on it would break")
@@ -252,7 +251,7 @@ def test_streaming_preserves_presentation_metadata():
 
 @pytest.mark.unit
 def test_the_region_splitter_is_public_and_gives_each_region_its_neuroids():
-    from brainscore_core.streaming_helpers import demultiplex_neural_output
+    from brainscore_core.session_drivers import demultiplex_neural_output
     subject = _MultiRegionSubject()
     subject.start_recording(['early', 'late'])
     output = subject.process(_stimulus_set(2))
@@ -264,7 +263,7 @@ def test_the_region_splitter_is_public_and_gives_each_region_its_neuroids():
 @pytest.mark.unit
 def test_streaming_with_a_channel_runner_needs_no_recording_method():
     """A subject that records each batch with its own runner has no typed methods."""
-    from brainscore_core.streaming_helpers import drive_neural_session_streaming
+    from brainscore_core.session_drivers import drive_neural_session_streaming
 
     def runner(stimuli, channel_regions, time_bins, multi_modality):
         return {channel: _CountingSubject().process(stimuli) for channel, _ in channel_regions}

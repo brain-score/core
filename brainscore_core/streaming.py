@@ -8,6 +8,12 @@ from typing import Any, Callable, Iterable, Iterator, Mapping, Optional
 from brainscore_core._evaluation.measures import note_response
 from brainscore_core.execution_plan import _positive_int
 
+__all__ = [
+    'StreamEvent', 'channel_declared', 'parse_channel', 'CONTROL_CHANNEL', 'BEGIN', 'RESPOND', 'END', 'END_REASONS',
+    'begin_event', 'respond_event', 'end_event', 'STREAM_NAME_KEY', 'PART_KEY', 'NamedStreams', 'row_events',
+    'events_row', 'Source', 'FixedSource', 'Session', 'join_events', 'check_response_formats', 'check_event',
+]
+
 
 _FAMILY_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _ADDRESS_RE = re.compile(r"^[A-Za-z0-9_./\-\[\]:]+$")

@@ -24,6 +24,13 @@ from brainscore_core.streaming import CONTROL_CHANNEL
 from brainscore_core.contract import TaskContext
 from brainscore_core._sessions.buffered import stimulus_session
 
+__all__ = [
+    'PASSIVE', 'LEGACY_API', 'SESSION_API', 'LegacyBenchmarkFacade', 'fitted_labels', 'mark_legacy_benchmark',
+    'subject_for_benchmark', 'REPLACED_ANSWER_POLICY', 'READING_TIME_POLICY', 'OLD_LABEL_POLICY',
+    'record_replaced_answers', 'declared_visual_degrees', 'text_stimulus_set', 'repeat_over_time_bins',
+    'MAX_INVALID_ANSWER_FRACTION', 'resolve_invalid_answers',
+]
+
 PASSIVE = 'passive'
 _READING_TIMES = 'reading_times'
 _LOG_PROBABILITIES = 'behavior:log_probabilities'

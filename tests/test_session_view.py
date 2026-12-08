@@ -126,7 +126,7 @@ def test_the_inputs_a_task_presents_from_a_table():
     import pytest as _pytest
     from brainscore_core.contract import TaskContext
     from brainscore_core.responses import Choice
-    from brainscore_core.streaming_helpers import task_input_channels
+    from brainscore_core.session_drivers import task_input_channels
     from brainscore_core.supported_data_standards.brainio.stimuli import StimulusSet
     table = StimulusSet([{'stimulus_id': 's0', 'sentence': 'cat', 'screen': '/a.png'}])
     assert task_input_channels(table) == {'text'}

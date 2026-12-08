@@ -93,7 +93,7 @@ it: `brainscore_core.BrainScoreModel`, the unit selectors and
 and `brainscore.capabilities`. `BrainScoreModel` and the vision and language
 adapters inherit `Subject`; the adapters keep their existing computation paths. A
 subject with `process` and `start_task` / `start_recording` methods can run a
-session through them with `brainscore_core.streaming_helpers.drive_typed_session`.
+session through them with `brainscore_core.session_drivers.drive_typed_session`.
 
 Implement `Subject` directly when you want to own session handling. Benchmarks
 reach any subject the same way:
@@ -117,10 +117,12 @@ declares the plain family; a subject that does not declare it never receives
 the change.
 
 Writing an adapter for a model that already has those typed methods? Its
-`participate(session)` can use the public functions in
-`brainscore_core.streaming_helpers`. `drain_session_inputs(session)` reads
-every input event in order. `session_stimuli(session, events)` returns the
-stimulus table the session presented. `drive_neural_session(subject, session)`
+`participate(session)` can use `drain_session_inputs(session)` and
+`session_stimuli(session, events)` from `brainscore_core.streaming_helpers`
+and the drivers of `brainscore_core.session_drivers` (not a plugin surface).
+`drain_session_inputs(session)` reads every input event in order.
+`session_stimuli(session, events)` returns the stimulus table the session
+presented. `drive_neural_session(subject, session)`
 and `drive_behavior_session(subject, session)` answer a `neural:<region>` or
 `behavior` request with the subject's own `start_recording` or `start_task`
 followed by one `process` call. These functions exist only for subjects that

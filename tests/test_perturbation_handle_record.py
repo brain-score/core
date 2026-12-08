@@ -141,7 +141,7 @@ def test_a_change_sent_by_apply_state_change_has_no_time():
 def test_the_perturbation_answer_carries_the_time_of_its_change():
     """Rule 4.2: the typed driver answers at the time of the change it received."""
     from brainscore_core.streaming import Session
-    from brainscore_core.streaming_helpers import drive_state_change_session
+    from brainscore_core.session_drivers import drive_state_change_session
 
     class Interventions:
         def process(self, change):

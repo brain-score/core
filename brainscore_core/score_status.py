@@ -25,6 +25,10 @@ import numpy as np
 from brainscore_core.compatibility import CompatibilityError
 from brainscore_core.metrics import Score
 
+__all__ = [
+    'STATUS_NA', 'na_score',
+]
+
 
 STATUS_NA = "N/A"
 

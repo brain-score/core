@@ -34,6 +34,13 @@ import numpy as np
 
 from .streaming import PART_KEY, StreamEvent, parse_channel
 
+__all__ = [
+    'INPUT', 'OUTPUT', 'BOTH', 'MODALITY_ALIASES', 'canonical_modality', 'MODALITY_TO_INPUT_CHANNEL',
+    'ShapeValidator', 'CatalogEntry', 'stimulus_columns', 'column_channel', 'register_channel', 'CHANNEL_FORMS',
+    'form_problem', 'modalities_to_input_channels', 'get', 'has', 'all_entries', 'check_payload', 'validate',
+    'RESPONSE_META_KEYS', 'TABLE_ROW_META_KEYS', 'MOTOR_ACTS', 'payload_type_notes',
+]
+
 INPUT = "input"
 OUTPUT = "output"
 BOTH = "both"

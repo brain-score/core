@@ -1,5 +1,9 @@
 """One shared time axis is required before outputs are merged along ``neuroid``."""
 
+__all__ = [
+    'require_one_time_axis',
+]
+
 
 def _presentation_keys(assembly):
     """``((level names, index rows), stimulus_ids)``; either part may be None."""
