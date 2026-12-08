@@ -430,9 +430,10 @@ def _probe_regions(model, benchmark):
     the neural output channels the benchmark requests, or that the subject
     declares, tried ONE AT A TIME (never all at once — recording every region
     would sum several layers and inflate the feature width, and would request a
-    modality a single-tower wrapper can't serve). A model's ``region_layer_map``
-    order is kept when it has one. ``[None]`` means no neural output is declared
-    (e.g. a behavioral subject) — nothing to probe.
+    modality a single-tower wrapper can't serve), in sorted order: the regions come
+    from the declarations, never from the subject's ``region_layer_map`` (Contract
+    Rule 2.1). ``[None]`` means no neural output is declared (e.g. a behavioral
+    subject) — nothing to probe.
 
     A subject that declares ``probe_safe_regions`` (the regions it can record
     without first running work the benchmark may never ask for, e.g. a legacy
@@ -442,7 +443,6 @@ def _probe_regions(model, benchmark):
     region = getattr(benchmark, 'region', None)
     if region is not None:
         return [region]
-    region_map = getattr(model, 'region_layer_map', None)
     channels = getattr(benchmark, 'requested_output_channels', None)
     if channels is None:
         channels = model.out_channels
@@ -454,10 +454,6 @@ def _probe_regions(model, benchmark):
                         if channel.startswith('neural:') and channel.split(':', 1)[1] in probe_safe}
     regions = [channel.split(':', 1)[1] for channel in sorted(channels)
                if channel.startswith('neural:')]
-    if region_map:
-        declared = set(regions)
-        regions = ([r for r in region_map if r in declared]
-                   + [r for r in regions if r not in region_map])
     return regions or [None]
 
 

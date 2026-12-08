@@ -883,10 +883,18 @@ class TestProbeSafeRegions:
     def test_all_committed_regions_safe_probes_as_before(self):
         full = {'V4': 'a', 'EXTRA': 'b', 'IT': 'c'}
         assert (self._probe_order(full, probe_safe_regions=list(full)) == self._probe_order(full)
-                == ['neural:V4', 'neural:EXTRA', 'neural:IT'])
+                == ['neural:EXTRA', 'neural:IT', 'neural:V4'])
         plain = self._subject(full)
         declared = self._subject(full, probe_safe_regions=list(full))
-        assert self._check(declared, self._bench()) == self._check(plain, self._bench()) == ['neural:V4']
+        assert self._check(declared, self._bench()) == self._check(plain, self._bench()) == ['neural:EXTRA']
+
+    def test_the_probe_does_not_read_the_region_layer_map_of_a_subject(self):
+        # Contract Rule 2.1: the regions come from the declarations (sorted), never from the subject's map.
+        class Unread(dict):
+            def __iter__(self):
+                raise AssertionError('the memory check read region_layer_map')
+            __contains__ = keys = items = __bool__ = __len__ = __iter__
+        assert self._probe_order(Unread()) == ['neural:EXTRA', 'neural:IT', 'neural:V4']
 
     def test_no_safe_region_means_no_probe_on_an_undeclared_benchmark(self, caplog):
         import logging
@@ -900,12 +908,10 @@ class TestProbeSafeRegions:
         assert self._probe_order({'IT': 'c'}, probe_safe_regions=['IT']) == ['neural:IT']
 
     def test_subject_without_the_declaration_keeps_the_fallback(self):
-        # No map: every declared neural region, sorted.
-        assert self._probe_order() == ['neural:EXTRA', 'neural:IT', 'neural:V4']
-        # Partial map: map order first, then the remaining declared regions.
-        assert self._probe_order({'V4': 'a'}) == ['neural:V4', 'neural:EXTRA', 'neural:IT']
-        subject = self._subject({'V4': 'a'}, failing=('neural:V4',))
-        assert self._check(subject, self._bench()) == ['neural:V4', 'neural:EXTRA']
+        # Every declared neural region, sorted, with or without a map.
+        assert self._probe_order() == self._probe_order({'V4': 'a'}) == ['neural:EXTRA', 'neural:IT', 'neural:V4']
+        subject = self._subject({'V4': 'a'}, failing=('neural:EXTRA',))
+        assert self._check(subject, self._bench()) == ['neural:EXTRA', 'neural:IT']
 
     def test_declared_benchmark_ignores_probe_safe_regions(self):
         assert self._probe_order({}, probe_safe_regions=[], region='IT') == ['neural:IT']
