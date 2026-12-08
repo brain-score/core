@@ -142,7 +142,79 @@ def source_kind(source):
     return source["kind"]
 
 
+def validate_sources(sources):
+    """Check a sources mapping: kinds, citations and HTTPS URLs."""
+    if not isinstance(sources, dict) or len(sources) > 200:
+        raise MetadataError("sources must be a mapping of at most 200 references")
+    for key, source in sources.items():
+        text(key, "source ID", required=True, limit=100)
+        mapping(source, {"kind", "url", "citation"}, "source")
+        if (
+            not isinstance(source.get("kind"), str)
+            or source.get("kind") not in SOURCE_KINDS
+        ):
+            raise MetadataError("Unknown source kind")
+        text(source.get("citation"), "citation")
+        text(source.get("url"), "source URL", limit=2000)
+        url = source.get("url")
+        try:
+            parsed = urlparse(url or "")
+            invalid = url and (
+                parsed.scheme != "https" or not parsed.hostname or parsed.username
+            )
+        except ValueError as exc:
+            raise MetadataError("Invalid source URL") from exc
+        if invalid:
+            raise MetadataError(
+                "Source URLs must be absolute HTTPS URLs without credentials"
+            )
+        if source["kind"] != "unreviewed" and not (url or source.get("citation")):
+            raise MetadataError("Classified sources need a citation or URL")
+        if source_kind(source) != source["kind"]:
+            raise MetadataError("Source kind contradicts its URL")
+
+
+def validate_assertions(assertions, sources, paths, extra_keys=()):
+    """Check an assertions list against the allowed paths and the sources.
+
+    ``extra_keys`` are further assertion keys that the caller checks itself.
+    """
+    if not isinstance(assertions, list) or len(assertions) > 200:
+        raise MetadataError("assertions must be a list of at most 200 entries")
+    seen = set()
+    for assertion in assertions:
+        mapping(assertion, {"path", "status", "sources", *extra_keys}, "assertion")
+        path = assertion.get("path")
+        if (
+            not isinstance(path, str)
+            or path not in paths
+            or path in seen
+            or len(path) > 200
+        ):
+            raise MetadataError("Assertion path must be a unique supported field or section")
+        seen.add(path)
+        if (
+            not isinstance(assertion.get("status"), str)
+            or assertion.get("status") not in STATUSES
+        ):
+            raise MetadataError("Unknown assertion status")
+        refs = assertion.get("sources", [])
+        if (
+            not isinstance(refs, list)
+            or any(not isinstance(ref, str) or ref not in sources for ref in refs)
+            or len(refs) != len(set(refs))
+        ):
+            raise MetadataError("Assertion source references must exist and be unique")
+
+
 def validate(document, domain=None):
+    """Validate a document; its top key, models or benchmarks, selects the rules."""
+    if isinstance(document, dict) and "benchmarks" in document:
+        if "models" in document:
+            raise MetadataError("A document has models or benchmarks, not both")
+        from .benchmarks import validate as validate_benchmarks
+
+        return validate_benchmarks(document, domain)
     mapping(document, {"schema_version", "domain", "models"}, "document")
     if document.get("schema_version") != "2.0":
         raise MetadataError('schema_version must be the string "2.0"')
@@ -253,65 +325,8 @@ def validate(document, domain=None):
 
         walk(entry)
         sources = entry.get("sources", {})
-        if not isinstance(sources, dict) or len(sources) > 200:
-            raise MetadataError("sources must be a mapping of at most 200 references")
-        for key, source in sources.items():
-            text(key, "source ID", required=True, limit=100)
-            mapping(source, {"kind", "url", "citation"}, "source")
-            if (
-                not isinstance(source.get("kind"), str)
-                or source.get("kind") not in SOURCE_KINDS
-            ):
-                raise MetadataError("Unknown source kind")
-            text(source.get("citation"), "citation")
-            text(source.get("url"), "source URL", limit=2000)
-            url = source.get("url")
-            try:
-                parsed = urlparse(url or "")
-                invalid = url and (
-                    parsed.scheme != "https" or not parsed.hostname or parsed.username
-                )
-            except ValueError as exc:
-                raise MetadataError("Invalid source URL") from exc
-            if invalid:
-                raise MetadataError(
-                    "Source URLs must be absolute HTTPS URLs without credentials"
-                )
-            if source["kind"] != "unreviewed" and not (url or source.get("citation")):
-                raise MetadataError("Classified sources need a citation or URL")
-            if source_kind(source) != source["kind"]:
-                raise MetadataError("Source kind contradicts its URL")
-        assertions = entry.get("assertions", [])
-        if not isinstance(assertions, list) or len(assertions) > 200:
-            raise MetadataError("assertions must be a list of at most 200 entries")
-        paths = set()
-        for assertion in assertions:
-            mapping(assertion, {"path", "status", "sources"}, "assertion")
-            path = assertion.get("path")
-            if (
-                not isinstance(path, str)
-                or path not in all_paths | groups
-                or path in paths
-                or len(path) > 200
-            ):
-                raise MetadataError(
-                    "Assertion path must be a unique supported field or section"
-                )
-            paths.add(path)
-            if (
-                not isinstance(assertion.get("status"), str)
-                or assertion.get("status") not in STATUSES
-            ):
-                raise MetadataError("Unknown assertion status")
-            refs = assertion.get("sources", [])
-            if (
-                not isinstance(refs, list)
-                or any(not isinstance(ref, str) or ref not in sources for ref in refs)
-                or len(refs) != len(set(refs))
-            ):
-                raise MetadataError(
-                    "Assertion source references must exist and be unique"
-                )
+        validate_sources(sources)
+        validate_assertions(entry.get("assertions", []), sources, all_paths | groups)
         legacy = entry.get("legacy", {})
         mapping(legacy, LEGACY_KEYS, "legacy")
         for key, value in legacy.items():
@@ -378,5 +393,4 @@ def load(content, domain=None):
 
 
 def dump(document):
-    validate(document)
-    return yaml.safe_dump(document, sort_keys=False, allow_unicode=True)
+    return yaml.safe_dump(validate(document), sort_keys=False, allow_unicode=True)
