@@ -257,6 +257,11 @@ def check_benchmark_file(repository, pr, domain, root, item, read_yaml):
             if exc.code != 404:
                 raise
             code = ""
+        except MetadataError:
+            raise MetadataError(
+                f"{init}: the benchmark registration is not a readable file"
+                f" of at most {MAX_BYTES} bytes"
+            ) from None
         registered = registered_identifiers(code)
         unregistered = [key for key in added if key not in registered]
         if unregistered:

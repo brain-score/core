@@ -214,12 +214,27 @@ class FileRuleTests(unittest.TestCase):
         self.assertEqual(findings[-1]["status"], "valid")
 
     def test_legacy_file_renamed_to_another_folder_fails(self):
-        with self.assertRaises(MetadataError):
+        other = BENCHMARKS + "/other"
+        with self.assertRaisesRegex(MetadataError, "own folder"):
             run(
-                [{"filename": BENCHMARKS + "/other/metadata.yaml", "previous_filename": V1, "status": "renamed"}],
+                [{"filename": other + "/metadata.yaml", "previous_filename": V1, "status": "renamed"}],
                 base={V1: LEGACY},
-                head={BENCHMARKS + "/other/metadata.yaml": dump(card()), INIT: REGISTRY},
+                head={other + "/metadata.yaml": dump(card()), other + "/__init__.py": REGISTRY},
             )
+
+    def test_unreadable_registration_names_the_init_file(self):
+        def invalid(repository, path, ref):
+            if path == INIT:
+                raise MetadataError("Invalid metadata file")
+            return dump(card())
+
+        with (
+            patch("brainscore_core.metadata.review.api", return_value=PR),
+            patch("brainscore_core.metadata.review.pages", return_value=[{"filename": V2, "status": "added"}]),
+            patch("brainscore_core.metadata.review.content", side_effect=invalid),
+        ):
+            with self.assertRaisesRegex(MetadataError, INIT):
+                check_pr(REPOSITORY, 1, "vision", [("models", MODELS), ("benchmarks", BENCHMARKS)])
 
     def test_deleted_v2_file_fails(self):
         with self.assertRaisesRegex(MetadataError, "cannot be removed"):
