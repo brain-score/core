@@ -71,8 +71,8 @@ BAD = {
     'other axis': (lambda ids: _assembly(ids).expand_dims(channel=['a']).transpose('presentation', 'neuroid',
                                                                                    'channel'),
                    "answering: the response on neural:IT has the axes ('presentation', 'neuroid', 'channel'); a "
-                   "neural answer is an assembly over presentation and neuroid, with time_bin as the only other "
-                   "axis"),
+                   "neural answer is an assembly over presentation and neuroid, with time_bin and part (the steps "
+                   "of one trial) as the only other axes"),
     'no neuroid axis': (lambda ids: _assembly(ids).isel(neuroid=0), 'has the axes'),
     'empty time bins': (lambda ids: _assembly(ids, bins=[]),
                         'answering: the response on neural:IT has no time bin (an empty time_bin axis), so it '
@@ -161,3 +161,10 @@ def test_a_nan_beside_numbers_an_infinite_value_and_a_stimulus_all_pad_are_refus
     with pytest.raises(ValueError, match='failed the channel catalog') as refusal:
         neural_response(Answering(lambda ids: _padded(ids, fill)), _stimuli(), ['neural:IT'])
     assert words in str(refusal.value)
+
+
+def test_the_steps_of_one_trial_are_an_axis_of_their_own():
+    # a trial with two images, one step each (the part axis of a vision-language model's answer)
+    def two_images(ids):
+        return _assembly(ids).expand_dims(part=['image_1', 'image_2']).transpose('presentation', 'part', 'neuroid')
+    assert neural_response(Answering(two_images), _stimuli(), ['neural:IT']).sizes['part'] == 2

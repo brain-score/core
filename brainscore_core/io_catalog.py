@@ -445,25 +445,29 @@ def _check_motor(payload, event=None, session=None) -> List[str]:
 
 
 _NEURAL_AXES = ("presentation", "neuroid")
+# The other axes a neural answer may have: its time bins, and the steps of one trial, one for each part shown
+# (a trial with several images).
+_NEURAL_OTHER_AXES = ("time_bin", "part")
 _BLOCK_BYTES = 8 << 20          # the finite check reads its rows in blocks of about this many booleans
 
 
 def _check_neural(payload, event=None, session=None) -> List[str]:
     """A neural answer (Contract Rules 6.1, 6.2): an assembly over ``presentation`` and ``neuroid``, with
-    ``time_bin`` as the only other axis, no empty axis, and finite numbers; a raw row (one trial) holds finite
-    numbers. A time bin in which every neuroid of a presentation is NaN is a pad (no value at that time, as an
-    extractor fills the time bins after the end of a shorter input); a NaN beside numbers in one time bin, an
-    infinite value, or a presentation whose every time bin is a pad is refused. The check reads the values in
+    ``time_bin`` and ``part`` (the steps of one trial) as the only other axes, no empty axis, and finite
+    numbers; a raw row (one trial) holds finite numbers. A time bin in which every neuroid of a presentation is
+    NaN is a pad (no value at that time, as an extractor fills the time bins after the end of a shorter input); a
+    NaN beside numbers in one time bin, an infinite value, or a presentation whose every time bin is a pad is
+    refused. The check reads the values in
     blocks of about 8 MB of booleans, so it adds no peak beside the response. The problems name the subject that
     claimed the session (``the subject`` for a direct ``respond``)."""
     channel = event.channel if event is not None else "neural"
     who = f"{(session._subject if session is not None else None) or 'the subject'}: the response on {channel}"
     dims = getattr(payload, "dims", None)
     if dims is not None:
-        if not set(_NEURAL_AXES) <= set(dims) or set(dims) - set(_NEURAL_AXES) - {"time_bin"}:
+        if not set(_NEURAL_AXES) <= set(dims) or set(dims) - set(_NEURAL_AXES) - set(_NEURAL_OTHER_AXES):
             return [f"{who} has the axes {tuple(dims)}; a neural answer is an assembly over presentation and "
-                    "neuroid, with time_bin as the only other axis"]
-        for dim in _NEURAL_AXES + ("time_bin",):
+                    "neuroid, with time_bin and part (the steps of one trial) as the only other axes"]
+        for dim in _NEURAL_AXES + _NEURAL_OTHER_AXES:
             if payload.sizes.get(dim) == 0:
                 return [f"{who} has no {dim.replace('_', ' ')} (an empty {dim} axis), so it has no value to "
                         "score"]
@@ -476,7 +480,7 @@ def _check_neural(payload, event=None, session=None) -> List[str]:
         step = max(1, _BLOCK_BYTES // max(1, values.size // max(1, len(values))))     # rows per block
         if all(np.isfinite(values[start:start + step]).all() for start in range(0, len(values), step)):
             return []
-    if dims is not None and "time_bin" in dims:
+    if dims is not None and "time_bin" in dims and "part" not in dims:
         return _check_pads(who, payload, values, tuple(dims))
     return [_not_finite(who, payload, ~np.isfinite(values))]
 
@@ -603,7 +607,7 @@ _SEED = [
                  materializers=("EnvironmentSource",)),
     # --- outputs: neural measurement (a subject answer on neural:<region>) ---
     CatalogEntry("neural", OUTPUT, "a subject answer on neural:<region>",
-                 "a NeuroidAssembly over presentation and neuroid (and time_bin) of finite numbers, or one "
+                 "a NeuroidAssembly over presentation and neuroid (and time_bin, part) of finite numbers, or one "
                  "trial's row: (units,) activations, or one value (one neuroid)",
                  "the wrapper at region_layer_map[region]",
                  meta_keys=("signal_type", "layer", PART_KEY), expected_ndim=(0, 1),
