@@ -5,6 +5,7 @@ from the actual production database with real duplicate models.
 import unittest
 import logging
 import os
+import uuid
 from datetime import datetime
 
 from brainscore_core.submission.database import (
@@ -191,10 +192,29 @@ class TestAlexNetConsistencyIntegration(unittest.TestCase):
                     logger.warning(f"Could not clean up submission {submission.jenkins_id}")
 
     def test_metadata_query_by_identifier_works(self):
-        """Test that we can query metadata for alexnet after creating it."""
-        model_identifier = "alexnet"
-        
-        # Create metadata for alexnet
+        """Test that we can query legacy metadata by identifier after creating it.
+
+        The test makes its own model, so it does not depend on whether a real
+        model (such as alexnet) has repository-published metadata: that model is
+        refused by the guard in create_model_meta_entry.
+        """
+        model_identifier = f"integration-test-metadata-{uuid.uuid4().hex[:12]}"
+        submission = Submission.create(
+            jenkins_id=99989,  # High number to avoid conflicts
+            submitter=self.user,
+            model_type="integration_test",
+            status="running",
+            timestamp=datetime.now()
+        )
+        model = modelentry_from_model(
+            model_identifier=model_identifier,
+            domain="vision",
+            submission=submission,
+            public=False,
+            competition=None
+        )
+
+        # Create metadata for the test model
         test_metadata = {
             'architecture': 'CNN',
             'model_family': 'AlexNet',
@@ -207,6 +227,7 @@ class TestAlexNetConsistencyIntegration(unittest.TestCase):
             # Create metadata
             metadata_result = create_model_meta_entry(model_identifier, test_metadata)
             created_model_id = metadata_result.model.id
+            self.assertEqual(created_model_id, model.id)
             
             logger.info(f"Created metadata for model_id={created_model_id}")
             
@@ -232,16 +253,18 @@ class TestAlexNetConsistencyIntegration(unittest.TestCase):
             self.assertIsNotNone(requeried_meta, "Should return metadata along with model")
             self.assertEqual(requeried_meta.architecture, 'CNN')
             
-            logger.info("SUCCESS: Metadata correctly linked to alexnet model and can be requeried by identifier") 
+            logger.info("SUCCESS: Metadata correctly linked to the test model and can be requeried by identifier")
             
         finally:
-            # Clean up
+            # Clean up: metadata, then the model, then its submission
             if 'metadata_result' in locals():
                 try:
                     metadata_result.delete_instance()
                     logger.info("Cleaned up test metadata")
                 except:
                     logger.warning("Could not clean up test metadata")
+            model.delete_instance()
+            submission.delete_instance()
 
 
 if __name__ == '__main__':
