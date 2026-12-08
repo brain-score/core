@@ -462,6 +462,8 @@ def _check_neural(payload, event=None, session=None) -> List[str]:
     no peak beside the response. The problems name the subject that claimed the session (``the subject`` for a
     direct ``respond``).
 
+    Limit: a model that gives no value for one whole time step of an input (every neuroid NaN) is not told from
+    a pad; the time step is read as no value at that time.
     Limit: with one time bin asked, an answer with its own time bins is accepted, and the benchmark averages them
     (a video or sound model on a one-bin benchmark).
     """
