@@ -155,7 +155,7 @@ def test_parts_with_a_missing_value_in_an_index_level_are_joined():
     def part(layer, width, missing):                    # each part made apart, as an extractor makes it
         return NeuroidAssembly(np.zeros((2, width)), dims=['presentation', 'neuroid'], coords={
             'stimulus_id': ('presentation', ['a', 'b']), 'object': ('presentation', ['car', missing]),
-            'layer': ('neuroid', [layer] * width)})
+            'neuroid_id': ('neuroid', [f'{layer}.{i}' for i in range(width)]), 'layer': ('neuroid', [layer] * width)})
     session = Session([], ['neural:cortex'])
     session.respond(StreamEvent('neural:cortex', part('early', 3, np.nan), None, {'neuroid_part': 'early'}))
     session.respond(StreamEvent('neural:cortex', part('late', 2, float('nan')), None, {'neuroid_part': 'late'}))

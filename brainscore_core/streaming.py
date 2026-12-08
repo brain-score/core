@@ -306,6 +306,7 @@ class Session(Source):
         self._answered: set = set()
         self.one_answer_per_trial = False
         self._parted: dict = {}         # channel -> whether its answers carry meta['neuroid_part']
+        self._part_layers: dict = {}    # channel -> {part: the layers it gave}
         self._observers: list[tuple] = []
         self._rewriters: list[Any] = []
         # In a session without a table: the respond signals of the current episode
@@ -521,7 +522,7 @@ class Session(Source):
                              f"requested: {list(self.outputs)}")
         from . import io_catalog
         check_event(event, io_catalog.OUTPUT, session=self)
-        parted = self._check_part(event)
+        parted, new_part = self._check_part(event)
         answered = self._check_answered_once(event)
         request = self._request_for(event)
         try:
@@ -532,6 +533,8 @@ class Session(Source):
             raise
         # The checks change the session only for a response the source accepted.
         self._parted.setdefault(event.channel, parted)
+        if new_part is not None:
+            self._part_layers.setdefault(event.channel, {})[new_part[0]] = new_part[1]
         self._answered.update(answered)
         kept = event if kept is None else kept
         stored = kept
@@ -555,14 +558,28 @@ class Session(Source):
             del self.emitted[0]
             self.dropped += 1
 
-    def _check_part(self, event: StreamEvent) -> bool:
+    def _check_part(self, event: StreamEvent) -> tuple:
         """Refuse a malformed ``meta['neuroid_part']``: a part that is not a non-empty ``str``, a part on a
-        channel that is not neural, a part that is not an assembly over ``presentation`` and ``neuroid``, and,
-        on one channel, an answer with a part beside one without. Returns whether the answer has a part; the
-        session notes it only after the source accepts the answer."""
-        part = _part_of(event.channel, event)
+        channel that is not neural, a part that is not an assembly over ``presentation`` and ``neuroid`` with a
+        ``layer`` coordinate, and, on one channel, an answer with a part beside one without; on the first event of
+        a part, a layer that another part of the channel already gave (Contract Rules 6.1). Returns whether the
+        answer has a part and, for the first event of a part, ``(part, its layers)``; the session notes them only
+        after the source accepts the answer."""
+        who = self._subject or 'the subject'
+        part = _part_of(event.channel, event, who)
         _check_not_mixed(event.channel, self._parted.get(event.channel, part is not None), part is not None)
-        return part is not None
+        given = self._part_layers.get(event.channel, {})
+        if part is None or part in given:
+            return part is not None, None
+        import numpy as np
+        layers = set(np.unique(np.asarray(event.payload['layer'].values).astype(str)))
+        for other, held in given.items():
+            twice = sorted(layers & held)
+            if twice:
+                raise ValueError(f"{who}: part {part!r} on {event.channel} holds the layer {twice[0]!r} that part "
+                                 f"{other!r} already gave; the parts of an answer hold disjoint layers (Contract "
+                                 "Rules 6.1).")
+        return True, (part, layers)
 
     def _check_answered_once(self, event: StreamEvent) -> list:
         """Refuse a second answer for one trial on one channel (one part of the trial, when the answer
@@ -670,10 +687,10 @@ class Session(Source):
         return events
 
 
-def _part_of(channel: str, event: StreamEvent) -> Optional[str]:
+def _part_of(channel: str, event: StreamEvent, who: str = 'the subject') -> Optional[str]:
     """The part an answer names (``meta[PART_KEY]``), or None. Refuses a malformed part: not a non-empty
-    ``str``, on a channel that is not neural, or on a payload that is not an assembly over ``presentation`` and
-    ``neuroid``."""
+    ``str``, on a channel that is not neural, on a payload that is not an assembly over ``presentation`` and
+    ``neuroid``, or one that names no layer (a ``layer`` coordinate on ``neuroid``)."""
     meta = event.meta or {}
     if PART_KEY not in meta:
         return None
@@ -687,6 +704,12 @@ def _part_of(channel: str, event: StreamEvent) -> Optional[str]:
         raise ValueError(f"{channel}: an answer in parts is an assembly over presentation and "
                          f"neuroid; got {type(event.payload).__name__} with dims "
                          f"{getattr(event.payload, 'dims', None)}.")
+    try:
+        layer = event.payload['layer']
+    except KeyError:
+        layer = None
+    if getattr(layer, 'dims', None) != ('neuroid',):
+        raise ValueError(f"{who}: part {part!r} on {channel} names no layer (no 'layer' coordinate on neuroid).")
     return part
 
 
