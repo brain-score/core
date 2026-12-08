@@ -87,7 +87,7 @@ def test_static_neural_helper_runs_a_participate_only_subject():
 
 def test_static_behavior_helper_runs_a_participate_only_subject():
     subject = _ParticipateOnly()
-    context = TaskContext(task_type='probabilities', label_set=['a', 'b'])
+    context = TaskContext(task_type='probabilities')
     out = behavioral_response(subject, _images(2), context)
     assert out is subject.payloads[0]
 

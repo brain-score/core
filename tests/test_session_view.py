@@ -24,9 +24,10 @@ def test_declared_session_keeps_completion_responses_and_collection():
 
 
 def test_declared_session_carries_measurement_settings():
-    session = Session([StreamEvent('vision:image', 'x', 0.0)], ['neural:IT'],
-                      settings={'number_of_trials': 3})
-    assert session.declare_inputs({'vision:image'}).settings == {'number_of_trials': 3}
+    from brainscore_core.session_drivers import measurement_settings
+    session = Session([StreamEvent('vision:image', 'x', 0.0)], ['neural:IT'])
+    session._settings = {'number_of_trials': 3}         # as the legacy facade sets it on its own session
+    assert measurement_settings(session.declare_inputs({'vision:image'})) == {'number_of_trials': 3}
 
 
 def test_filter_drops_undeclared_channels_by_exact_match():
@@ -126,7 +127,7 @@ def test_the_inputs_a_task_presents_from_a_table():
     import pytest as _pytest
     from brainscore_core.contract import TaskContext
     from brainscore_core.responses import Choice
-    from brainscore_core.streaming_helpers import task_input_channels
+    from brainscore_core.session_drivers import task_input_channels
     from brainscore_core.supported_data_standards.brainio.stimuli import StimulusSet
     table = StimulusSet([{'stimulus_id': 's0', 'sentence': 'cat', 'screen': '/a.png'}])
     assert task_input_channels(table) == {'text'}

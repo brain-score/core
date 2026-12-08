@@ -19,6 +19,11 @@ import re
 from dataclasses import dataclass, replace
 from typing import Any, Optional, Sequence, Tuple, Union
 
+__all__ = [
+    'Scale', 'Choice', 'Text', 'Segments', 'PART_CHANNELS', 'part_columns', 'Prompt', 'trial_prompt',
+    'response_channels', 'labels_of',
+]
+
 
 def _on_step(value: float, low: float, step: float) -> bool:
     """Whether ``value`` is on the step of a scale.

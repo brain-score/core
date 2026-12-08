@@ -28,7 +28,7 @@ class TestDefaults:
         assert p.activation_dtype_bytes == 4
         assert p.runs_ceiling_metric is True
         assert p.metric_category is None
-        assert p.recording_target is None
+        assert p.n_targets is None
         assert p.probe_stimuli is None
 
 

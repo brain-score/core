@@ -8,6 +8,12 @@ from typing import Any, Callable, Iterable, Iterator, Mapping, Optional
 from brainscore_core._evaluation.measures import note_response
 from brainscore_core.execution_plan import _positive_int
 
+__all__ = [
+    'StreamEvent', 'channel_declared', 'parse_channel', 'CONTROL_CHANNEL', 'BEGIN', 'RESPOND', 'END', 'END_REASONS',
+    'begin_event', 'respond_event', 'end_event', 'STREAM_NAME_KEY', 'PART_KEY', 'NamedStreams', 'row_events',
+    'events_row', 'Source', 'FixedSource', 'Session', 'join_events', 'check_response_formats', 'check_event',
+]
+
 
 _FAMILY_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _ADDRESS_RE = re.compile(r"^[A-Za-z0-9_./\-\[\]:]+$")
@@ -256,11 +262,11 @@ class Session(Source):
     terminal step. Runners must not accept an incomplete session as a measurement.
     """
     context_fields = ('outputs', 'stimuli', 'task',
-                      'time_bins', 'layers_per_pass', 'streaming', 'settings')
+                      'time_bins', 'layers_per_pass', 'streaming', '_settings')
 
     def __init__(self, source: Any, outputs: Optional[Iterable[str]] = None,
                  task: Any = None, *, stimuli: Any = None, time_bins: Any = None,
-                 layers_per_pass: Optional[int] = None, settings: Any = None) -> None:
+                 layers_per_pass: Optional[int] = None) -> None:
         self.source = source if isinstance(source, Source) else FixedSource(source)
         self.outputs: Optional[tuple[str, ...]] = None
         if outputs is not None:
@@ -286,13 +292,16 @@ class Session(Source):
         # part at a time. None (the default): one answer. A subject may answer in one event anyway.
         # The one check of ExecutionPlan.layers_per_pass too (a NumPy integer is an integer).
         self.layers_per_pass = None if layers_per_pass is None else _positive_int(layers_per_pass, 'layers_per_pass')
-        # Per-measurement settings a legacy facade attaches (trial count, variance
-        # request, recording type, legacy text). None when the session has none.
-        self.settings = settings
+        # Per-measurement settings the legacy facade sets on its own session (trial count, variance
+        # request, recording type, legacy text); read by measurement_settings. None when it has none.
+        self._settings = None
         # The state changes the subject received and has not answered yet; each
         # perturbation response is read against its own request.
         self._pending_changes: list = []
         self.dropped = 0
+        # The identifier of the subject that claimed the session (the Subject base sets it), for the words of a
+        # refused response; None: a respond outside participate ('the subject').
+        self._subject = None
         self.emitted: list[StreamEvent] = []
         self._declared: Optional[frozenset] = None
         self._control = False
@@ -303,6 +312,7 @@ class Session(Source):
         self._answered: set = set()
         self.one_answer_per_trial = False
         self._parted: dict = {}         # channel -> whether its answers carry meta['neuroid_part']
+        self._part_layers: dict = {}    # channel -> {part: the layers it gave}
         self._observers: list[tuple] = []
         self._rewriters: list[Any] = []
         # In a session without a table: the respond signals of the current episode
@@ -518,7 +528,7 @@ class Session(Source):
                              f"requested: {list(self.outputs)}")
         from . import io_catalog
         check_event(event, io_catalog.OUTPUT, session=self)
-        parted = self._check_part(event)
+        parted, new_part = self._check_part(event)
         answered = self._check_answered_once(event)
         request = self._request_for(event)
         try:
@@ -529,6 +539,8 @@ class Session(Source):
             raise
         # The checks change the session only for a response the source accepted.
         self._parted.setdefault(event.channel, parted)
+        if new_part is not None:
+            self._part_layers.setdefault(event.channel, {})[new_part[0]] = new_part[1]
         self._answered.update(answered)
         kept = event if kept is None else kept
         stored = kept
@@ -552,14 +564,28 @@ class Session(Source):
             del self.emitted[0]
             self.dropped += 1
 
-    def _check_part(self, event: StreamEvent) -> bool:
+    def _check_part(self, event: StreamEvent) -> tuple:
         """Refuse a malformed ``meta['neuroid_part']``: a part that is not a non-empty ``str``, a part on a
-        channel that is not neural, a part that is not an assembly over ``presentation`` and ``neuroid``, and,
-        on one channel, an answer with a part beside one without. Returns whether the answer has a part; the
-        session notes it only after the source accepts the answer."""
-        part = _part_of(event.channel, event)
+        channel that is not neural, a part that is not an assembly over ``presentation`` and ``neuroid`` with a
+        ``layer`` coordinate, and, on one channel, an answer with a part beside one without; on the first event of
+        a part, a layer that another part of the channel already gave (Contract Rules 6.1). Returns whether the
+        answer has a part and, for the first event of a part, ``(part, its layers)``; the session notes them only
+        after the source accepts the answer."""
+        who = self._subject or 'the subject'
+        part = _part_of(event.channel, event, who)
         _check_not_mixed(event.channel, self._parted.get(event.channel, part is not None), part is not None)
-        return part is not None
+        given = self._part_layers.get(event.channel, {})
+        if part is None or part in given:
+            return part is not None, None
+        import numpy as np
+        layers = set(np.unique(np.asarray(event.payload['layer'].values).astype(str)))
+        for other, held in given.items():
+            twice = sorted(layers & held)
+            if twice:
+                raise ValueError(f"{who}: part {part!r} on {event.channel} holds the layer {twice[0]!r} that part "
+                                 f"{other!r} already gave; the parts of an answer hold disjoint layers (Contract "
+                                 "Rules 6.1).")
+        return True, (part, layers)
 
     def _check_answered_once(self, event: StreamEvent) -> list:
         """Refuse a second answer for one trial on one channel (one part of the trial, when the answer
@@ -575,8 +601,11 @@ class Session(Source):
         has read every event it is a delayed answer and belongs to the first
         trial not yet answered on that channel, so delayed answers must come in
         row order. A session read by a batch driver (no events read) is not checked.
-        An answer in parts over several rows, given after every event was read,
-        answers as many trials: the first ones of its part not yet answered.
+        An answer over ``presentation`` (with or without a part), given after every
+        event was read, answers as many trials as the distinct stimuli it names (its
+        presentations when it names none): the first ones of its part not yet
+        answered. Distinct, not rows: a Brain-Score 2.0 model asked for variance
+        gives each stimulus several rows.
         Returns the ``(trial, answer)`` pairs; the session notes them only after the
         source accepts the answer.
         """
@@ -584,7 +613,7 @@ class Session(Source):
             return []
         trial = self._trial
         answer = (event.channel, (event.meta or {}).get(PART_KEY))
-        rows = event.payload.sizes['presentation'] if answer[1] is not None else 1
+        rows = _stimuli_named(event.payload)
         if event.meta and 'stimulus_index' in event.meta:
             # The label can repeat across rows: prefer the open trial, then
             # the first trial with this label not yet answered on the channel.
@@ -597,8 +626,9 @@ class Session(Source):
             free = [t for t in range(1, self._trial + 1) if (t, answer) not in self._answered]
             if rows > 1:
                 if len(free) < rows:
-                    raise ValueError(f"Channel {event.channel!r} was answered twice in part {answer[1]!r}: "
-                                     f"{rows} rows, {len(free)} trials not yet answered in that part. "
+                    where = '' if answer[1] is None else f' in part {answer[1]!r}'
+                    raise ValueError(f"Channel {event.channel!r} was answered twice{where}: "
+                                     f"{rows} stimuli, {len(free)} trials not yet answered{where and ' in that part'}. "
                                      "Answer each requested channel once per trial (once per part).")
                 return [(t, answer) for t in free[:rows]]
             trial = free[0] if free else trial
@@ -667,10 +697,23 @@ class Session(Source):
         return events
 
 
-def _part_of(channel: str, event: StreamEvent) -> Optional[str]:
+def _stimuli_named(payload) -> int:
+    """The trials an answer claims: the distinct ``stimulus_id`` values of an answer over ``presentation`` (its
+    presentations when it names none), else 1 (a cell or a row of one trial)."""
+    sizes = getattr(payload, 'sizes', None)
+    if sizes is None or 'presentation' not in sizes:
+        return 1
+    try:
+        import pandas as pd
+        return max(1, int(pd.unique(payload['stimulus_id'].values).size))
+    except KeyError:
+        return int(sizes['presentation'])
+
+
+def _part_of(channel: str, event: StreamEvent, who: str = 'the subject') -> Optional[str]:
     """The part an answer names (``meta[PART_KEY]``), or None. Refuses a malformed part: not a non-empty
-    ``str``, on a channel that is not neural, or on a payload that is not an assembly over ``presentation`` and
-    ``neuroid``."""
+    ``str``, on a channel that is not neural, on a payload that is not an assembly over ``presentation`` and
+    ``neuroid``, or one that names no layer (a ``layer`` coordinate on ``neuroid``)."""
     meta = event.meta or {}
     if PART_KEY not in meta:
         return None
@@ -684,6 +727,12 @@ def _part_of(channel: str, event: StreamEvent) -> Optional[str]:
         raise ValueError(f"{channel}: an answer in parts is an assembly over presentation and "
                          f"neuroid; got {type(event.payload).__name__} with dims "
                          f"{getattr(event.payload, 'dims', None)}.")
+    try:
+        layer = event.payload['layer']
+    except KeyError:
+        layer = None
+    if getattr(layer, 'dims', None) != ('neuroid',):
+        raise ValueError(f"{who}: part {part!r} on {channel} names no layer (no 'layer' coordinate on neuroid).")
     return part
 
 

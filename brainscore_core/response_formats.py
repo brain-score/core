@@ -51,6 +51,10 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
+__all__ = [
+    'argmax', 'softmax', 'softmax_argmax', 'response_record',
+]
+
 _TOLERANCE = 1e-4          # absolute, on the sum of a probability row
 _LOG_TOLERANCE = 1e-6      # nats: a log probability up to this far above 0 is a rounded 0
 _CONVERSIONS = ('argmax', 'softmax', 'softmax_argmax')
@@ -361,8 +365,7 @@ class _Ledger:
             if self._column is None:
                 self._column = _table(self._session)[column].tolist()
             return list(self._column[positions[occurrence]])
-        label_set = getattr(getattr(self._session, 'task', None), 'label_set', None)
-        return list(label_set) if label_set else None
+        return None
 
     def occurrence(self, channel, stimulus_id) -> int:
         """How many rows of ``channel`` already answer this stimulus id."""

@@ -3,6 +3,10 @@ import os
 from pathlib import Path
 import tempfile
 
+__all__ = [
+    'check_cache_directory',
+]
+
 
 def check_cache_directory():
     """Check enabled result storage with a real temporary write; never alter links.

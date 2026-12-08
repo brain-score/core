@@ -4,6 +4,10 @@ from .streaming import StreamEvent
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Union
 
+__all__ = [
+    'Selection', 'Perturbation', 'StateChange', 'PerturbationApplied',
+]
+
 if TYPE_CHECKING:  # annotation-only; resolved against the vendored brainio
     from brainscore_core.supported_data_standards.brainio.assemblies import (
         NeuroidAssembly, BehavioralAssembly)
@@ -149,9 +153,9 @@ class PerturbationApplied:
 # between models is a ``text`` event or row entry with the sender in ``meta``.
 # StimulusSet is a forward ref to avoid a hard BrainIO dependency in core; the
 # runtime type check happens at dispatch time inside BrainScoreModel.process().
-InputEvent = Union['StimulusSet', StateChange, Mapping[str, Any], StreamEvent]  # type: ignore[name-defined]
+_InputEvent = Union['StimulusSet', StateChange, Mapping[str, Any], StreamEvent]  # type: ignore[name-defined]
 
-# Output event type for process(). Symmetric with InputEvent: every process()
+# Output event type for process(). Symmetric with _InputEvent: every process()
 # call returns one of these members, and the union grows by ADDING a member when
 # a benchmark needs a new output shape, never by changing the Subject ABC.
 #   - NeuroidAssembly    - neural recording; forward ref so core stays free of a
@@ -160,5 +164,5 @@ InputEvent = Union['StimulusSet', StateChange, Mapping[str, Any], StreamEvent]  
 #   - PerturbationApplied - state-change acknowledgement + reset handle
 #   - Mapping[str, Any]  - one closed-loop step's outputs: output channel -> payload
 #   - StreamEvent        - one event on a channel
-OutputEvent = Union['NeuroidAssembly', 'BehavioralAssembly',
+_OutputEvent = Union['NeuroidAssembly', 'BehavioralAssembly',
                     PerturbationApplied, Mapping[str, Any], StreamEvent]

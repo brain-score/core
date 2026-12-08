@@ -26,6 +26,12 @@ from pathlib import Path
 import numpy as np
 from result_caching import store_xarray as _store_xarray, is_enabled
 
+__all__ = [
+    'weight_fingerprint_scope', 'store_enabled', 'activation_cache_disabled', 'UncacheableConfiguration',
+    'FileContent', 'file_inputs', 'fingerprint', 'extraction_fingerprint', 'model_config', 'wrapper_config',
+    'implementation_config', 'store_xarray',
+]
+
 logger = logging.getLogger('brainscore_core.extraction_cache')
 _weight_hashes = ContextVar('brainscore_weight_hashes', default=None)
 _HASH_CHUNK_BYTES = 4 * 1024 * 1024

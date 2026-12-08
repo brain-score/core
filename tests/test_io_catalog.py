@@ -83,9 +83,11 @@ class TestCheckPayload:
         warnings = io_catalog.check_payload("vision", bad)
         assert any("dtype" in w for w in warnings)
 
-    def test_neural_accepts_1d_and_2d(self):
+    def test_a_raw_neural_payload_is_one_row(self):
+        # one trial's row: (units,) or one value; several rows are an assembly over presentation
         assert io_catalog.check_payload("neural:IT", np.zeros(100)) == []
-        assert io_catalog.check_payload("neural:IT", np.zeros((100, 5))) == []
+        assert io_catalog.check_payload("neural:IT", np.zeros(())) == []
+        assert io_catalog.check_payload("neural:IT", np.zeros((100, 5))) != []
 
     def test_non_array_payload_is_not_checked(self):
         # text payload is a str; no ndim/dtype, so no warnings.

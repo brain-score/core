@@ -51,7 +51,7 @@ def test_entries_split_by_direction():
 
 def test_validate_accepts_valid_payload_and_direction():
     image = np.zeros((224, 224, 3), dtype=np.uint8)
-    neural = np.zeros((10, 5), dtype=np.float32)
+    neural = np.zeros(5, dtype=np.float32)
 
     assert io_catalog.validate("vision:image", image, direction=INPUT) == []
     assert io_catalog.validate("neural:IT", neural, direction=OUTPUT) == []

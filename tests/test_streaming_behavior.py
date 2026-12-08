@@ -13,10 +13,7 @@ import pytest
 
 from brainscore_core.contract import TaskContext
 from brainscore_core.streaming import StreamEvent
-from brainscore_core.streaming_helpers import (
-    drive_behavior_session_streaming,
-    drive_behavior_session,
-)
+from brainscore_core.session_drivers import drive_behavior_session_streaming, drive_behavior_session
 from brainscore_core.supported_data_standards.brainio.assemblies import BehavioralAssembly
 from brainscore_core.supported_data_standards.brainio.stimuli import StimulusSet
 
@@ -38,6 +35,7 @@ class _Session:
         self.streaming = streaming
         self.outputs = ('behavior',)
         self.emitted = []
+        self._settings = None       # no measurement settings, as a session without a legacy facade
 
     def next_input(self):
         return None
@@ -157,7 +155,7 @@ def test_the_answer_for_a_whole_table_has_no_time():
 def test_each_begin_is_passed_on_after_the_trial_before_it():
     """``stream_trials`` calls ``on_begin`` at each begin, once the trial before it was read."""
     from brainscore_core.streaming import Session, begin_event
-    from brainscore_core.streaming_helpers import stream_trials
+    from brainscore_core.session_drivers import stream_trials
     rows = [StreamEvent('text', str(i), 0.0, {'stimulus_index': i, 'stimulus_id': f's{i}'})
             for i in range(3)]
     log = []
@@ -173,7 +171,7 @@ def test_the_streamed_behavior_driver_passes_each_begin_on():
     """The streamed behavior driver calls ``on_begin`` at each begin, after the trial before it
     was answered, as the streamed neural driver does."""
     from brainscore_core.streaming import Session, begin_event
-    from brainscore_core.streaming_helpers import drive_behavior_session_streaming
+    from brainscore_core.session_drivers import drive_behavior_session_streaming
     rows = [StreamEvent('text', str(i), 0.0, {'stimulus_index': i, 'stimulus_id': f's{i}'})
             for i in range(2)]
     log = []

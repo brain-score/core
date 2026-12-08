@@ -149,10 +149,10 @@ def test_session_rejects_payload_type_mismatch():
 def test_measurement_settings_are_a_saved_session_context_field():
     """A recorder that saves Session.context_fields keeps per-measurement settings."""
     from brainscore_core.streaming import Session, StreamEvent
-    assert 'settings' in Session.context_fields
-    assert Session(()).settings is None
+    assert '_settings' in Session.context_fields
+    assert Session(())._settings is None
     session = Session([StreamEvent('text', 'hello', None)], outputs=['behavior'])
-    session.settings = {'number_of_trials': 7, 'require_variance': True}
+    session._settings = {'number_of_trials': 7, 'require_variance': True}
     saved = {name: getattr(session, name) for name in Session.context_fields
              if getattr(session, name, None) is not None}
-    assert saved['settings'] == {'number_of_trials': 7, 'require_variance': True}
+    assert saved['_settings'] == {'number_of_trials': 7, 'require_variance': True}

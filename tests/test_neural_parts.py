@@ -8,8 +8,8 @@ from brainscore_core import Subject
 from brainscore_core._evaluation import measures
 from brainscore_core.memory import _largest_part
 from brainscore_core.streaming import Session, StreamEvent
-from brainscore_core.streaming_helpers import (drive_neural_session, neural_response,
-                                               stimulus_session)
+from brainscore_core.streaming_helpers import neural_response, stimulus_session
+from brainscore_core.session_drivers import drive_neural_session
 from brainscore_core.supported_data_standards.brainio.assemblies import NeuroidAssembly
 
 LAYERS = {'early': 3, 'late': 2}
@@ -155,7 +155,7 @@ def test_parts_with_a_missing_value_in_an_index_level_are_joined():
     def part(layer, width, missing):                    # each part made apart, as an extractor makes it
         return NeuroidAssembly(np.zeros((2, width)), dims=['presentation', 'neuroid'], coords={
             'stimulus_id': ('presentation', ['a', 'b']), 'object': ('presentation', ['car', missing]),
-            'layer': ('neuroid', [layer] * width)})
+            'neuroid_id': ('neuroid', [f'{layer}.{i}' for i in range(width)]), 'layer': ('neuroid', [layer] * width)})
     session = Session([], ['neural:cortex'])
     session.respond(StreamEvent('neural:cortex', part('early', 3, np.nan), None, {'neuroid_part': 'early'}))
     session.respond(StreamEvent('neural:cortex', part('late', 2, float('nan')), None, {'neuroid_part': 'late'}))
@@ -181,7 +181,7 @@ def test_the_probe_of_parts_without_a_neuroid_does_not_read_the_last_axis():
                 return {'neural:cortex': iter([('early', _layer(ids, 'early', 0).expand_dims(
                     time_bin=['a', 'b', 'c', 'd', 'e'], axis=2))])}
             drive_neural_session(self, session, channel_runner=runner)
-    width, reason = _probe_feature_dim(Empty(), None, None, recording_target='cortex', probe_stimuli=_stimuli(['a']),
+    width, reason = _probe_feature_dim(Empty(), None, None, probe_stimuli=_stimuli(['a']),
                                        layers_per_pass=1)
     assert width is None and 'probe failed' in reason
 
@@ -198,7 +198,8 @@ def test_parts_on_other_time_bins_are_refused():
 
 @pytest.mark.parametrize('payload', [np.zeros(3), np.zeros((2, 3))])
 def test_a_part_that_is_not_an_assembly_over_presentation_and_neuroid_is_refused(payload):
-    with pytest.raises(ValueError, match='assembly over presentation and neuroid'):
+    # a 2-D raw array is refused first by the catalog (a raw row is one trial: (units,) or one value)
+    with pytest.raises(ValueError, match='assembly over presentation and neuroid|ndim 2 not in expected'):
         Session([], ['neural:cortex']).respond(StreamEvent('neural:cortex', payload, None, {'neuroid_part': 'a'}))
 
 
@@ -283,7 +284,7 @@ def test_the_probe_reads_the_neuroids_of_a_part_with_time_bins():
                 return {'neural:cortex': iter([(n, _layer(ids, n, w).expand_dims(time_bin=['70-170'], axis=2))
                                                for n, w in LAYERS.items()])}
             drive_neural_session(self, session, channel_runner=runner)
-    width, _ = _probe_feature_dim(Binned(), None, None, recording_target='cortex', probe_stimuli=_stimuli(['a']),
+    width, _ = _probe_feature_dim(Binned(), None, None, probe_stimuli=_stimuli(['a']),
                                   layers_per_pass=1)
     assert width == 3
 
@@ -364,7 +365,7 @@ def test_a_raw_value_of_one_trial_is_a_row_of_one_neuroid():
 
 def test_the_streaming_driver_answers_a_runner_s_parts_as_the_table_driver_does():
     from brainscore_core.streaming import PART_KEY
-    from brainscore_core.streaming_helpers import drive_neural_session_streaming
+    from brainscore_core.session_drivers import drive_neural_session_streaming
 
     class Streaming(LayeredSubject):
         def participate(self, session):

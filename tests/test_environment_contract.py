@@ -7,9 +7,8 @@ import pytest
 
 from brainscore_core.environment import ActionSpec, ArraySpec, DiscreteSpec, MappingSpec, TextSpec
 from brainscore_core.streaming import Session, StreamEvent
-from brainscore_core.streaming_helpers import (
-    EnvironmentSource, drive_environment_session, run_environment,
-)
+from brainscore_core.streaming_helpers import EnvironmentSource, run_environment
+from brainscore_core.session_drivers import drive_environment_session
 
 
 ENV_INPUTS = ('control', 'observation', 'proprioception', 'reward', 'instruction')
@@ -216,7 +215,7 @@ def test_a_source_over_another_output_channel_needs_no_motor():
 
 def _typed_subject(process):
     """A minimal typed subject: process() plus the shared typed session driver."""
-    from brainscore_core.streaming_helpers import drive_typed_session
+    from brainscore_core.session_drivers import drive_typed_session
     subject = SimpleNamespace(process=process)
     subject.participate = lambda session: drive_typed_session(
         subject, session.declare_inputs(ENV_INPUTS))

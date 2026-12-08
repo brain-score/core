@@ -10,9 +10,9 @@ from brainscore_core.streaming import (
     CONTROL_CHANNEL, END_REASONS, FixedSource, Session, Source, StreamEvent,
     begin_event, end_event, respond_event,
 )
-from brainscore_core.streaming_helpers import (
+from brainscore_core.streaming_helpers import stimulus_session
+from brainscore_core.session_drivers import (
     drive_neural_session, drive_neural_session_streaming, drive_state_change_session,
-    stimulus_session,
 )
 from brainscore_core.supported_data_standards.brainio.assemblies import (
     BehavioralAssembly, NeuroidAssembly,

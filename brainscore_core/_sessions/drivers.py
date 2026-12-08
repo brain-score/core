@@ -417,7 +417,7 @@ def drive_state_change_session(
 
 def measurement_settings(session) -> dict:
     """Per-measurement settings a legacy facade attached to ``session`` (trial count, variance request)."""
-    return dict(getattr(session, "settings", None) or {})
+    return dict(session._settings or {})
 
 
 def refuse_variance(subject, session) -> None:

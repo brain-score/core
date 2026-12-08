@@ -24,6 +24,13 @@ from brainscore_core.streaming import CONTROL_CHANNEL
 from brainscore_core.contract import TaskContext
 from brainscore_core._sessions.buffered import stimulus_session
 
+__all__ = [
+    'PASSIVE', 'LEGACY_API', 'SESSION_API', 'LegacyBenchmarkFacade', 'fitted_labels', 'mark_legacy_benchmark',
+    'subject_for_benchmark', 'REPLACED_ANSWER_POLICY', 'READING_TIME_POLICY', 'OLD_LABEL_POLICY',
+    'record_replaced_answers', 'declared_visual_degrees', 'text_stimulus_set', 'repeat_over_time_bins',
+    'MAX_INVALID_ANSWER_FRACTION', 'resolve_invalid_answers',
+]
+
 PASSIVE = 'passive'
 _READING_TIMES = 'reading_times'
 _LOG_PROBABILITIES = 'behavior:log_probabilities'
@@ -408,8 +415,8 @@ class LegacyBenchmarkFacade:
         Returns the collected answer of each channel and the events the subject sent."""
         if self._recording_type is not None:
             settings['recording_type'] = self._recording_type
-        session = stimulus_session(stimuli, channels, self._session_task(),
-                                   time_bins=self._time_bins, settings=dict(settings))
+        session = stimulus_session(stimuli, channels, self._session_task(), time_bins=self._time_bins)
+        session._settings = dict(settings)          # the measurement settings, for measurement_settings
 
         def note_input(event) -> None:
             if event.channel != CONTROL_CHANNEL:
