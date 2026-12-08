@@ -12,15 +12,15 @@ scaling its RSS to the full run is unsound. The benchmark frequently calls
 expands clips to frames), the plain-preprocessor path isn't cached, and a probe
 crash disabled the guard entirely (fail-open). The only thing a probe genuinely
 tells us is the recording layer's feature width — which is *stimulus-invariant*,
-so a single-stimulus probe (or an explicit ``feature_dim`` / ``expected_feature_dim``
-declaration) suffices, and everything else is arithmetic.
+so a single-stimulus probe (or an explicit ``feature_dim`` argument or the plan's
+``feature_width``) suffices, and everything else is arithmetic.
 
 What it reads from a benchmark (listed for authors in the unified benchmark guide):
-``stimulus_set``, ``train_assembly``, ``test_assembly``, ``expected_n_presentations``,
-``n_targets``, ``alpha_coord``, ``expected_feature_dim``, ``region``, ``timebins``,
-``requested_output_channels``, ``execution_plan`` and ``identifier``. Stated exception
-(rule 2.2): Brain-Score 2.0 benchmarks keep their sizes in the private ``_assembly`` and
-``_similarity_metric``, which cannot be edited, so those two are read as well.
+``execution_plan`` (its ``n_targets``, the target count of a fit), ``stimulus_set``,
+``requested_output_channels`` and ``identifier``. Legacy reads, for Brain-Score 2.0
+benchmarks and models that cannot be edited: ``train_assembly``, ``test_assembly``, the
+private ``_assembly`` and ``_similarity_metric`` (rule 2.2), ``alpha_coord``, ``region``
+and ``timebins`` of a benchmark, and ``probe_safe_regions`` of a legacy model's adapter.
 
 Cross-platform: CUDA (torch.cuda), MPS (psutil), CPU (psutil).
 brainscore_core stays free of heavy dependencies -- torch is optional.
@@ -195,12 +195,17 @@ def _detect_metric_category(benchmark) -> str:
     return 'pls'
 
 
-def _get_n_targets(benchmark) -> int:
-    """Read actual neuroid/voxel count from the benchmark's assembly.
+def _get_n_targets(benchmark, plan: Optional[ExecutionPlan] = None) -> tuple:
+    """The targets one fit predicts and where the count comes from: the plan's ``n_targets``
+    (``'ExecutionPlan'``), else the ``neuroid`` size of a Brain-Score 2.0 assembly (``'assembly'``),
+    else 100 (``'assumed'``, which the check states).
 
-    If the benchmark fits per-subject (alpha_coord), returns the per-subject
+    If a legacy benchmark fits per-subject (alpha_coord), the assembly count is the per-subject
     count (total / n_subjects) since subjects are fitted sequentially.
     """
+    plan = _get_execution_plan(benchmark) if plan is None else plan
+    if plan is not None and plan.n_targets is not None:
+        return plan.n_targets, 'ExecutionPlan'
     n_targets = None
     assembly = None
     for attr in ('_assembly', 'train_assembly', 'test_assembly'):
@@ -208,13 +213,10 @@ def _get_n_targets(benchmark) -> int:
         if assembly is not None:
             sizes = getattr(assembly, 'sizes', None)
             if sizes is not None and 'neuroid' in sizes:
-                n_targets = sizes['neuroid']
+                n_targets = int(sizes['neuroid'])
                 break
     if n_targets is None:
-        n_targets = getattr(benchmark, 'n_targets', 100)
-        if n_targets is None:
-            n_targets = 100
-    n_targets = int(n_targets)
+        return 100, 'assumed'
 
     # If benchmark fits per-subject, the metric only processes one subject's
     # neuroids at a time. Approximate per-subject count by dividing total.
@@ -228,7 +230,7 @@ def _get_n_targets(benchmark) -> int:
         except Exception:
             pass  # fall back to full n_targets
 
-    return int(n_targets)
+    return int(n_targets), 'assembly'
 
 
 def _get_n_stimuli(benchmark) -> int:
@@ -271,7 +273,8 @@ SAFETY_FACTORS = {
 
 def estimate_metric_memory(benchmark, n_features: Optional[int] = None,
                            n_stimuli: Optional[int] = None,
-                           category: Optional[str] = None) -> int:
+                           category: Optional[str] = None,
+                           n_targets: Optional[int] = None) -> int:
     """
     Estimate memory required for the benchmark's metric computation.
 
@@ -288,7 +291,7 @@ def estimate_metric_memory(benchmark, n_features: Optional[int] = None,
     Args:
         benchmark: the benchmark to estimate for.
         n_features: actual model feature dimension from probe. If None,
-            falls back to benchmark.expected_feature_dim or 1000. This is
+            1000. This is
             critical because models with region_layer_map skip PCA, so
             features can be 9K (alexnet) to 148K+ (ViT-L).
         n_stimuli: number of observations the metric fits over. If None, reads
@@ -299,6 +302,7 @@ def estimate_metric_memory(benchmark, n_features: Optional[int] = None,
         category: metric category override ('pls'/'ridge'/'ridgecv'/'rsa'/
             'behavioral'). If None, inferred from the benchmark identifier — which
             can be wrong (an id without 'ridge' that scores with ridge).
+        n_targets: the targets of one fit. If None, read as ``_get_n_targets`` reads it.
 
     Returns estimate in bytes.
     """
@@ -306,9 +310,10 @@ def estimate_metric_memory(benchmark, n_features: Optional[int] = None,
         category = _detect_metric_category(benchmark)
     if n_stimuli is None:
         n_stimuli = _get_n_stimuli(benchmark)
-    n_targets = _get_n_targets(benchmark)
+    if n_targets is None:
+        n_targets, _ = _get_n_targets(benchmark)
     if n_features is None:
-        n_features = getattr(benchmark, 'expected_feature_dim', 1000)
+        n_features = 1000
 
     if category == 'behavioral' or n_stimuli == 0:
         return 0
@@ -481,17 +486,16 @@ def _isolate_probe_identifier(probe_stimuli, stimulus_set):
 
 
 def _probe_feature_dim(model, benchmark, stimulus_set,
-                       recording_target=None, probe_stimuli=None, layers_per_pass=None, found=None):
+                       probe_stimuli=None, layers_per_pass=None, found=None):
     """Discover the recording-layer feature width from ONE stimulus.
 
     Feature width is stimulus-invariant (the layer's channel count), so one
     stimulus gives it without extrapolating any memory measurement.
 
-    A declared ``recording_target`` records exactly that region (not the first that
-    happens to work), and ``probe_stimuli`` supplies an input of the shape the
-    benchmark actually processes (e.g. one frame for a video-expanding benchmark),
-    so an image-only model isn't handed a raw video row. Without them, records a
-    SINGLE region at a time (see _probe_regions) over the raw stimulus set.
+    ``probe_stimuli`` supplies an input of the shape the benchmark actually processes
+    (e.g. one frame for a video-expanding benchmark), so an image-only model isn't
+    handed a raw video row. Records a SINGLE region at a time (see _probe_regions);
+    without ``probe_stimuli``, over the first row of the raw stimulus set.
 
     The width is the count of neuroids (``_neuroid_size``) of the largest answer the benchmark holds at
     one time: the whole answer, or with ``layers_per_pass`` the largest part (the probe then asks the answer
@@ -516,8 +520,7 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
         one = _isolate_probe_identifier(one, stimulus_set)
     from brainscore_core.streaming_helpers import neural_response
     time_bins = getattr(benchmark, 'timebins', None)
-    regions = ([recording_target] if recording_target is not None
-               else _probe_regions(model, benchmark))
+    regions = _probe_regions(model, benchmark)
     if regions == [None]:
         # No neural region to record for this probe (for example a behavior benchmark with no
         # region and no declared width): the width cannot be measured here. Not a failure of a
@@ -527,7 +530,7 @@ def _probe_feature_dim(model, benchmark, stimulus_set,
             "Memory estimate not made: no neural region (neural:<region>) is available for the "
             "feature-width probe of benchmark %r%s, so memory is not guarded for this run. To "
             "estimate anyway, declare the width: check_memory(model, benchmark, feature_dim=...), "
-            "or expected_feature_dim on the benchmark or feature_dim on the model.",
+            "or feature_width in the benchmark's execution plan.",
             getattr(benchmark, 'identifier', type(benchmark).__name__),
             ' (the subject declares no probe_safe_regions)' if undeclared else '')
         return None, 'no neural region to probe for the feature width'
@@ -612,34 +615,12 @@ def _held_item_size(probed: Optional[int], declared: int, states_copies: bool) -
 
 
 def _resolve_feature_dim(model, benchmark, feature_dim, stimulus_set, found=None):
-    """Resolve the model's per-stimulus feature width, preferring a declaration
+    """Resolve the model's per-stimulus feature width, preferring the argument
     over a probe. Returns (n_features, source); n_features is None if unresolved."""
     if feature_dim is not None:
         return _validate_positive_int(feature_dim, 'feature_dim'), 'feature_dim argument'
-    for obj, attr in ((benchmark, 'expected_feature_dim'), (model, 'feature_dim')):
-        declared = getattr(obj, attr, None)
-        if declared is not None:  # is-not-None, so a declared 0 errors (not skipped)
-            name = f'{type(obj).__name__}.{attr}'
-            return _validate_positive_int(declared, name), name
     dim, detail = _probe_feature_dim(model, benchmark, stimulus_set, found=found)
     return (dim, 'single-stimulus probe') if dim is not None else (None, detail)
-
-
-def _get_n_presentations(benchmark, stimulus_set):
-    """How many rows the model will actually process, and whether it is declared.
-
-    ``len(stimulus_set)`` is only a rough proxy: benchmarks that expand each row
-    (video -> per-TR frames in Algonauts / Lahner) process MORE, while ones that
-    filter to relevant event IDs (time-resolved Lahner) process FEWER. A benchmark
-    can declare the true count via ``expected_n_presentations``; otherwise we use
-    the raw length and flag the whole estimate approximate.
-
-    Returns (n_presentations, declared: bool).
-    """
-    declared = getattr(benchmark, 'expected_n_presentations', None)
-    if declared is not None:
-        return _validate_positive_int(declared, 'expected_n_presentations'), True
-    return len(stimulus_set), False
 
 
 def check_memory(
@@ -664,17 +645,18 @@ def check_memory(
     and metric category come from the benchmark instead of ``len(stimulus_set)`` +
     identifier inference — removing the order-of-magnitude errors. The one
     model-dependent quantity, the raw feature width, is declared or soundly probed
-    (it is stimulus-invariant; the plan can name the ``recording_target`` and
-    ``probe_stimuli`` so the probe records the right layer with an input the model
-    can process). The estimate is DECLARED-grounded — much better, but not exact:
+    (it is stimulus-invariant; the plan can give ``probe_stimuli`` so the probe
+    records with an input the model can process). The estimate is DECLARED-grounded — much better, but not exact:
     ``metric_feature_width`` may be an upper bound, and the workspace factors above
     are still heuristic.
 
-    BEST-EFFORT — when no plan is declared. ``n_presentations`` falls back to
-    ``benchmark.expected_n_presentations`` or ``len(stimulus_set)`` (which
-    over-counts row-filtering benchmarks and under-counts row-expanding ones), and
-    ``n_features`` to a probe / ``expected_feature_dim`` / ``model.feature_dim``.
-    Every result on this path is flagged APPROXIMATE.
+    BEST-EFFORT — when no plan is declared. ``n_presentations`` is
+    ``len(stimulus_set)`` (which over-counts row-filtering benchmarks and
+    under-counts row-expanding ones), and ``n_features`` a probe. Every result on
+    this path is flagged APPROXIMATE.
+
+    The target count of the fit is the plan's ``n_targets``, else the size of a
+    Brain-Score 2.0 assembly, else 100: the messages state which (``[assumed]``).
 
     Skips (loudly) when no feature width can be resolved — e.g. a subject that
     only configures recording inside the benchmark's ``__call__`` and the plan
@@ -727,7 +709,6 @@ def check_memory(
         if raw_width is None:
             feature_width, detail = _probe_feature_dim(
                 model, benchmark, stim_fallback,
-                recording_target=plan.recording_target,
                 probe_stimuli=probe_input, layers_per_pass=plan.layers_per_pass, found=probed)
             if feature_width is None:
                 return f'not run: {detail}'  # probe failed; _probe_feature_dim already warned
@@ -736,7 +717,7 @@ def check_memory(
             part_width = feature_width
             if probes_one_layer:
                 part_width, _ = _probe_feature_dim(
-                    model, benchmark, stim_fallback, recording_target=plan.recording_target,
+                    model, benchmark, stim_fallback,
                     probe_stimuli=probe_input, layers_per_pass=1, found=probed)
                 part_width = part_width or feature_width
         metric_obs = plan.resolved_metric_observations
@@ -757,8 +738,7 @@ def check_memory(
         if n_features is None:
             return f'not run: {source}'  # unresolved feature dim; _probe_feature_dim already warned
         approximate = True
-        n_presentations, cardinality_declared = _get_n_presentations(
-            benchmark, stimulus_set)
+        n_presentations, cardinality_declared = len(stimulus_set), False
         feature_width = metric_fw = n_features
         metric_obs = n_presentations
         dtype_bytes = _held_item_size(probed.get('itemsize'), ACTIVATION_DTYPE_BYTES, states_copies=False)
@@ -771,7 +751,7 @@ def check_memory(
     import psutil
     baseline_rss = psutil.Process().memory_info().rss
 
-    n_targets = _get_n_targets(benchmark)
+    n_targets, targets_source = _get_n_targets(benchmark, plan)
 
     # Extraction: the held activation matrix (presentations x neuroids x time bins, on host). The transient factor
     # is a coarse scalar on the held matrix and is NOT an upper bound (a wide-input
@@ -784,10 +764,10 @@ def check_memory(
     # extraction counts and from the identifier (aggregation before the metric;
     # compression; a mis-named benchmark).
     estimated_metric_memory = estimate_metric_memory(
-        benchmark, n_features=metric_fw, n_stimuli=metric_obs, category=category)
+        benchmark, n_features=metric_fw, n_stimuli=metric_obs, category=category, n_targets=n_targets)
     if runs_ceiling and category != 'behavioral':
         estimated_ceiling_memory = estimate_metric_memory(
-            benchmark, n_features=n_targets, n_stimuli=metric_obs, category=category)
+            benchmark, n_features=n_targets, n_stimuli=metric_obs, category=category, n_targets=n_targets)
     else:
         estimated_ceiling_memory = 0
     metric_total = (estimated_metric_memory + estimated_ceiling_memory) * PIPELINE_OVERHEAD
@@ -823,7 +803,8 @@ def check_memory(
             f"ceiling: {estimated_ceiling_memory / 1e9:.1f} GB, "
             f"n_features: {feature_width} [{source}], "
             f"n_presentations: {n_presentations}"
-            f"{' [declared]' if cardinality_declared else ' [approx]'}{stated}, "
+            f"{' [declared]' if cardinality_declared else ' [approx]'}, "
+            f"n_targets: {n_targets} [{targets_source}]{stated}, "
             f"{process}: {baseline_rss / 1e9:.1f} GB). "
             f"Available host RAM: {total_system / 1e9:.1f} GB.{limited} This {grounding} "
             f"estimate uses heuristic workspace factors and may over-count — if it "
@@ -848,7 +829,8 @@ def check_memory(
         f"Memory estimate for '{model.identifier}' on "
         f"'{getattr(benchmark, 'identifier', 'unknown')}' "
         f"[{category}, {feature_width} features via {source}, "
-        f"{n_presentations} presentations]: {total_estimated / 1e9:.1f} GB peak "
+        f"{n_presentations} presentations, n_targets: {n_targets} [{targets_source}]]: "
+        f"{total_estimated / 1e9:.1f} GB peak "
         f"(held activations: {held_activations / 1e9:.1f} GB; "
         f"metric: {estimated_metric_memory / 1e9:.1f} GB{stated.replace(', ', '; ')}; "
         f"{process}: {baseline_rss / 1e9:.1f} GB; "

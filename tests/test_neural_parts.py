@@ -181,7 +181,7 @@ def test_the_probe_of_parts_without_a_neuroid_does_not_read_the_last_axis():
                 return {'neural:cortex': iter([('early', _layer(ids, 'early', 0).expand_dims(
                     time_bin=['a', 'b', 'c', 'd', 'e'], axis=2))])}
             drive_neural_session(self, session, channel_runner=runner)
-    width, reason = _probe_feature_dim(Empty(), None, None, recording_target='cortex', probe_stimuli=_stimuli(['a']),
+    width, reason = _probe_feature_dim(Empty(), None, None, probe_stimuli=_stimuli(['a']),
                                        layers_per_pass=1)
     assert width is None and 'probe failed' in reason
 
@@ -283,7 +283,7 @@ def test_the_probe_reads_the_neuroids_of_a_part_with_time_bins():
                 return {'neural:cortex': iter([(n, _layer(ids, n, w).expand_dims(time_bin=['70-170'], axis=2))
                                                for n, w in LAYERS.items()])}
             drive_neural_session(self, session, channel_runner=runner)
-    width, _ = _probe_feature_dim(Binned(), None, None, recording_target='cortex', probe_stimuli=_stimuli(['a']),
+    width, _ = _probe_feature_dim(Binned(), None, None, probe_stimuli=_stimuli(['a']),
                                   layers_per_pass=1)
     assert width == 3
 

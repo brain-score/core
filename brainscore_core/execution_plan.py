@@ -66,8 +66,7 @@ class ExecutionPlan:
       answer the benchmark holds at one time (the whole answer; one part with
       ``layers_per_pass``), the width a probe measures. Optional — the ONE
       model-dependent quantity, and stimulus-invariant, so leave it None and the
-      pre-flight probes for it (using ``recording_target`` / ``probe_stimuli``
-      below). Declare it (or pass ``feature_dim`` to check_memory) to skip probing; the
+      pre-flight probes for it (using ``probe_stimuli`` below). Declare it (or pass ``feature_dim`` to check_memory) to skip probing; the
       estimate then counts ``activation_dtype_bytes`` per value and one time bin.
     - ``metric_observations``: rows the metric actually fits over, AFTER any
       per-run sample exclusions / aggregation. Defaults to
@@ -82,9 +81,9 @@ class ExecutionPlan:
     - ``runs_ceiling_metric``: whether the benchmark actually runs a neural-to-
       neural ceiling metric (many use a precomputed constant ceiling and don't).
       When False the ceiling workspace term is omitted.
-    - ``recording_target``: region(s) to ``start_recording`` before the probe, so
-      it records the benchmark's ACTUAL target layer (not just the first that
-      happens to work). Only used when ``feature_width`` is probed.
+    - ``n_targets``: the targets one fit predicts (the voxels, vertices or neuroids of the
+      largest participant when each participant is fitted alone). None (default): the
+      check reads the size of a Brain-Score 2.0 assembly, else assumes 100 and says so.
     - ``probe_stimuli``: the input to run the probe through — a small stimulus set
       of the SAME shape the benchmark actually processes (e.g. one image frame for
       a benchmark that expands videos to frames), so an image-only model doesn't
@@ -116,7 +115,7 @@ class ExecutionPlan:
     metric_feature_width: Optional[int] = None
     metric_category: Optional[str] = None
     runs_ceiling_metric: bool = True
-    recording_target: Optional[Any] = None
+    n_targets: Optional[int] = None
     probe_stimuli: Optional[Any] = None
     activation_dtype_bytes: int = 4
     layers_per_pass: Optional[int] = None
@@ -137,6 +136,8 @@ class ExecutionPlan:
         if self.metric_feature_width is not None:
             _set(self, 'metric_feature_width',
                  _positive_int(self.metric_feature_width, 'metric_feature_width'))
+        if self.n_targets is not None:
+            _set(self, 'n_targets', _positive_int(self.n_targets, 'n_targets'))
         _set(self, 'activation_dtype_bytes',
              _positive_int(self.activation_dtype_bytes, 'activation_dtype_bytes'))
         if self.layers_per_pass is not None:

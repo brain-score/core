@@ -61,7 +61,7 @@ def _stimuli():
 def _benchmark(**fields):
     plan = ExecutionPlan(n_extraction_presentations=ROWS, metric_observations=1000, metric_category='ridge',
                          runs_ceiling_metric=False,
-                         probe_stimuli=_stimuli(), recording_target='cortex', **fields)
+                         probe_stimuli=_stimuli(), **fields)
     return SimpleNamespace(identifier='made-up', execution_plan=plan, requested_output_channels={'neural:cortex'})
 
 

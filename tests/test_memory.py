@@ -1,4 +1,5 @@
 import logging
+import re
 
 import pytest
 from typing import Dict, Set
@@ -111,15 +112,9 @@ class FakeAssembly:
 
 class FakeBenchmark:
 
-    def __init__(self, identifier='test-bench', n_stimuli=100,
-                 n_targets=None, expected_feature_dim=None,
-                 assembly=None):
+    def __init__(self, identifier='test-bench', n_stimuli=100, assembly=None):
         self.identifier = identifier
         self.stimulus_set = FakeStimulusSet(n=n_stimuli)
-        if n_targets is not None:
-            self.n_targets = n_targets
-        if expected_feature_dim is not None:
-            self.expected_feature_dim = expected_feature_dim
         if assembly is not None:
             self._assembly = assembly
 
@@ -181,15 +176,13 @@ class TestMetricInputsFromTheBenchmark:
     def test_target_count_is_read_from_the_assembly(self, attribute):
         bench = FakeBenchmark(identifier='x-pls', n_stimuli=100)
         setattr(bench, attribute, FakeAssembly(n_neuroids=3000))
-        declared = FakeBenchmark(identifier='x-pls', n_stimuli=100, n_targets=3000)
-        assert estimate_metric_memory(bench) == estimate_metric_memory(declared)
+        stated = FakeBenchmark(identifier='x-pls', n_stimuli=100)
+        assert estimate_metric_memory(bench) == estimate_metric_memory(stated, n_targets=3000)
 
     def test_target_count_defaults_to_100(self):
         default = FakeBenchmark(identifier='x-pls', n_stimuli=100)
-        assert estimate_metric_memory(default) == estimate_metric_memory(
-            FakeBenchmark(identifier='x-pls', n_stimuli=100, n_targets=100))
-        assert estimate_metric_memory(default) != estimate_metric_memory(
-            FakeBenchmark(identifier='x-pls', n_stimuli=100, n_targets=3000))
+        assert estimate_metric_memory(default) == estimate_metric_memory(default, n_targets=100)
+        assert estimate_metric_memory(default) != estimate_metric_memory(default, n_targets=3000)
 
     def test_stimulus_count_comes_from_the_stimulus_set_or_the_assembly(self):
         from types import SimpleNamespace
@@ -306,7 +299,7 @@ class TestCheckMemory:
             "Memory estimate not made: no neural region (neural:<region>) is available for the "
             "feature-width probe of benchmark 'test-choice', so memory is not guarded for this "
             "run. To estimate anyway, declare the width: check_memory(model, benchmark, "
-            "feature_dim=...), or expected_feature_dim on the benchmark or feature_dim on the model."]
+            "feature_dim=...), or feature_width in the benchmark's execution plan."]
         assert messages[0].exc_info is None
         assert not getattr(model, 'calls', [])
 
@@ -347,17 +340,6 @@ class TestCheckMemory:
                 check_memory(model, bench, feature_dim=100000)
         assert model.process_calls == 0  # probe never ran
 
-    def test_expected_feature_dim_declaration_skips_the_probe(self):
-        # Same, via benchmark.expected_feature_dim: process() is never called.
-        model = CountingFailingModel()
-        bench = FakeBenchmark(identifier='test-ridge', n_stimuli=1000,
-                              expected_feature_dim=100000)
-        with patch('brainscore_core.memory.get_host_available_memory', return_value=300_000_000), \
-             _mock_memory(500_000_000):
-            with pytest.raises(MemoryError):
-                check_memory(model, bench)
-        assert model.process_calls == 0  # probe never ran
-
     def test_negative_feature_dim_rejected(self):
         model = FakeModel()
         bench = FakeBenchmark(identifier='test-ridge', n_stimuli=10)
@@ -378,32 +360,6 @@ class TestCheckMemory:
                 check_memory(model, bench)
         assert "100000" not in str(exc.value)  # NOT the summed 2-region width
 
-    def test_expected_n_presentations_drives_extraction(self):
-        # A row-expanding benchmark declares the true count; extraction
-        # uses it. Raw len=10 would pass; declared 500K forces a raise.
-        model = FakeModel(n_features=2000)
-        bench = FakeBenchmark(identifier='test-ridge', n_stimuli=10)
-        bench.expected_n_presentations = 500_000
-        with patch('brainscore_core.memory.get_host_available_memory', return_value=1_000_000_000), \
-             _mock_memory(200_000_000):
-            with pytest.raises(MemoryError, match=r"n_presentations: 500000 \[declared\]"):
-                check_memory(model, bench)
-
-    def test_expected_n_presentations_sizes_the_metric_too(self):
-        # The METRIC term must fit over the declared
-        # count, not raw len. RSA metric is S^2, features are irrelevant (=1), so
-        # extraction is tiny; only a metric that uses the declared 500K raises.
-        model = FakeModel(n_features=1)
-        bench = FakeBenchmark(identifier='test-rsa', n_stimuli=10)
-        with patch('brainscore_core.memory.get_host_available_memory', return_value=100_000_000_000), \
-             _mock_memory(200_000_000):
-            check_memory(model, bench)  # raw S=10 -> RSA metric ~1.6KB -> passes
-        bench.expected_n_presentations = 500_000  # RSA metric ~4000 GB -> must raise
-        with patch('brainscore_core.memory.get_host_available_memory', return_value=100_000_000_000), \
-             _mock_memory(200_000_000):
-            with pytest.raises(MemoryError):
-                check_memory(model, bench)
-
     def test_non_integer_declarations_rejected(self):
         # Floats truncate silently and zero/negative slip through
         # truthiness — reject them explicitly.
@@ -411,14 +367,8 @@ class TestCheckMemory:
         bench = FakeBenchmark(identifier='test-ridge', n_stimuli=10)
         with pytest.raises(ValueError, match="must be an integer"):
             check_memory(model, bench, feature_dim=1.9)
-        bench0 = FakeBenchmark(identifier='test-ridge', n_stimuli=10,
-                               expected_feature_dim=0)
         with pytest.raises(ValueError, match="positive integer"):
-            check_memory(model, bench0)
-        benchneg = FakeBenchmark(identifier='test-ridge', n_stimuli=10)
-        benchneg.expected_n_presentations = -5
-        with pytest.raises(ValueError, match="positive integer"):
-            check_memory(model, benchneg)
+            check_memory(model, bench, feature_dim=0)
 
     def test_undeclared_pass_is_flagged_approximate(self, caplog):
         # A fit for an un-declared benchmark must NOT read as an
@@ -439,13 +389,11 @@ class TestCheckMemory:
         # declaring both suppressed the flag.
         import logging
         model = FakeModel(n_features=1000)
-        bench = FakeBenchmark(identifier='test-ridge', n_stimuli=10,
-                              expected_feature_dim=1000)
-        bench.expected_n_presentations = 100
+        bench = FakeBenchmark(identifier='test-ridge', n_stimuli=10)
         with patch('brainscore_core.memory.get_host_available_memory', return_value=16_000_000_000), \
              _mock_memory(200_000_000):
             with caplog.at_level(logging.INFO, logger='brainscore_core.memory'):
-                check_memory(model, bench)
+                check_memory(model, bench, feature_dim=1000)
         assert any('APPROXIMATE' in r.getMessage() for r in caplog.records)
 
     # ── ExecutionPlan (DECLARED-grounded) path ───────────────────────
@@ -507,8 +455,8 @@ class TestCheckMemory:
             with pytest.raises(MemoryError):
                 check_memory(model, bench)
 
-    def test_plan_probe_uses_declared_target_and_stimuli(self):
-        # the plan names the recording_target and a probe input of the
+    def test_plan_probe_uses_the_requested_region_and_the_plan_stimuli(self):
+        # the benchmark requests a region and the plan gives a probe input of the
         # shape the benchmark processes, so an image-only model that rejects the raw
         # (video) stimulus still probes — recording the RIGHT region.
         from brainscore_core.execution_plan import ExecutionPlan
@@ -527,14 +475,14 @@ class TestCheckMemory:
 
         model = _FrameOnlyModel(region_layer_map={'V1': 'a', 'IT': 'b'})
         bench = FakeBenchmark(identifier='test-ridge', n_stimuli=10)  # raw = videos
+        bench.requested_output_channels = frozenset({'neural:IT'})
         bench.execution_plan = ExecutionPlan(
-            n_extraction_presentations=100000,
-            recording_target='IT', probe_stimuli=one_frame)
+            n_extraction_presentations=100000, probe_stimuli=one_frame)
         with patch('brainscore_core.memory.get_host_available_memory', return_value=1_000_000_000), \
              _mock_memory(200_000_000):
             with pytest.raises(MemoryError, match=r"n_features: 4321"):
                 check_memory(model, bench)
-        assert recorded['target'] == 'IT'  # the declared target, not the first region
+        assert recorded['target'] == 'IT'  # the requested region, not the first region
 
     def test_a_plan_probe_given_as_a_function_gets_the_subject(self):
         # The input a benchmark shows can depend on the subject (clips or frames):
@@ -974,3 +922,57 @@ class TestProbeSafeRegions:
                                  requested_output_channels={'neural:V4'}) == ['neural:IT']
         assert self._probe_order({'V4': 'a', 'IT': 'c'}, region='IT',
                                  requested_output_channels={'behavior'}) == ['neural:IT']
+
+
+# ── the target count of a plan; no read of a name that nothing sets ──
+
+class TestTargetCountFromThePlan:
+    """``ExecutionPlan.n_targets`` is the one statement of the targets of a fit; with none and no legacy assembly
+    the check assumes 100 and says so. The five memory names that no benchmark or model sets are not read."""
+
+    @staticmethod
+    def _bench(**plan):
+        from brainscore_core.execution_plan import ExecutionPlan
+        bench = FakeBenchmark(identifier='test-ridge', n_stimuli=10)
+        bench.execution_plan = ExecutionPlan(n_extraction_presentations=1000, feature_width=500, **plan)
+        return bench
+
+    def test_a_plan_with_more_targets_raises_the_estimate(self):
+        assert estimate_metric_memory(self._bench(n_targets=400)) > estimate_metric_memory(self._bench())
+        assert estimate_metric_memory(self._bench(n_targets=100)) == estimate_metric_memory(self._bench())
+
+    @pytest.mark.parametrize('plan, stated', [({'n_targets': 400}, 'n_targets: 400 [ExecutionPlan]'),
+                                              ({}, 'n_targets: 100 [assumed]')])
+    def test_the_check_states_where_the_target_count_comes_from(self, plan, stated):
+        with patch('brainscore_core.memory.get_host_available_memory', return_value=1_000), \
+             _mock_memory(200_000_000):
+            with pytest.raises(MemoryError, match=re.escape(stated)):
+                check_memory(FakeModel(), self._bench(**plan))
+
+    def test_a_target_count_that_is_not_a_positive_integer_is_refused(self):
+        with pytest.raises(ValueError, match='n_targets must be a positive integer'):
+            self._bench(n_targets=0)
+
+    def test_no_name_without_a_setter_is_read(self):
+        dead = {'expected_feature_dim', 'expected_n_presentations', 'n_targets', 'feature_dim'}
+        read = []
+
+        class Watched:
+            def __getattribute__(self, name):
+                if name in dead:
+                    read.append(name)
+                return object.__getattribute__(self, name)
+
+        class Bench(Watched, FakeBenchmark):
+            pass
+
+        class Model(Watched, FakeModel):
+            pass
+
+        bench = Bench(identifier='test-ridge', n_stimuli=10)
+        with patch('brainscore_core.memory.get_host_available_memory', return_value=16_000_000_000), \
+             _mock_memory(200_000_000):
+            assert check_memory(Model(n_features=50), bench) == 'estimated'
+        assert read == []
+        from brainscore_core.execution_plan import ExecutionPlan
+        assert 'recording_target' not in {field.name for field in __import__('dataclasses').fields(ExecutionPlan)}
