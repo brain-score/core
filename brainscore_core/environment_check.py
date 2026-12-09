@@ -50,7 +50,7 @@ import re
 import sys
 from importlib.metadata import version, PackageNotFoundError
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Collection, Dict, List, Optional, Tuple
 
 # (distribution name, ok(version_tuple) -> bool, human-readable bound)
 _BOUNDS = [
@@ -333,7 +333,7 @@ def math_threads() -> str:
     return ",".join(sorted(parts + pools))
 
 
-def bit_for_bit_comparable(first: dict, second: dict) -> bool:
+def bit_for_bit_comparable(first: dict, second: dict, commits_left_out: Collection[str] = ()) -> bool:
     """Whether two score ``attrs`` mappings may be compared bit for bit (the rule of ``environment_fingerprint``).
 
     True only when the fingerprints are equal and stated, ``accelerator`` and
@@ -341,6 +341,8 @@ def bit_for_bit_comparable(first: dict, second: dict) -> bool:
     never counts), and every code commit is known and equal. ``'not imported'`` is a
     stated value: two records that both state it for a package are equal for that
     package, and it is not equal to a commit; None (unknown) is never comparable.
+    ``commits_left_out`` names packages whose commits are not compared (a caller that
+    compares them itself); with names given, records with no other commit are comparable.
     """
     def stated(value):
         return isinstance(value, str) and "not stated" not in value and not value.startswith(UNAVAILABLE)
@@ -349,8 +351,9 @@ def bit_for_bit_comparable(first: dict, second: dict) -> bool:
         a, b = (entry.get(key) for entry in software)
         if not (stated(a) and a == b):
             return False
-    commits = [attrs.get("code_commits") or {} for attrs in (first, second)]
-    return (commits[0] == commits[1] and bool(commits[0])
+    commits = [{package: commit for package, commit in (attrs.get("code_commits") or {}).items()
+                if package not in commits_left_out} for attrs in (first, second)]
+    return (commits[0] == commits[1] and (bool(commits[0]) or bool(commits_left_out))
             and all(commit is not None for commit in commits[0].values()))
 
 
