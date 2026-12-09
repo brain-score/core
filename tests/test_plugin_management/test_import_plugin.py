@@ -5,7 +5,54 @@ import sys
 import tempfile
 from pathlib import Path
 
+import pytest
+
 from brainscore_core.plugin_management.import_plugin import import_plugin, ImportPlugin
+
+
+@pytest.mark.parametrize('python_flags', [[], ['-O']], ids=['normal', 'optimized'])
+@pytest.mark.parametrize(('identifier', 'expected_message'), [
+    ('available', None),
+    ('missing', "No plugin registered for 'missing' in 'lookup_test_domain.models'. "
+                "Check the plugin ID and that the plugin is installed."),
+    ('duplicate', "Multiple plugins registered for 'duplicate' in 'lookup_test_domain.models'. "
+                  "Matching directories are primary, secondary."),
+])
+def test_plugin_registration(tmp_path, python_flags, identifier, expected_message):
+    domain = tmp_path / 'lookup_test_domain'
+    primary = domain / 'models' / 'primary'
+    secondary = domain / 'models' / 'secondary'
+    primary.mkdir(parents=True)
+    secondary.mkdir()
+    (domain / '__init__.py').write_text('model_registry = {}\n', encoding='utf-8')
+    (primary / '__init__.py').write_text(
+        "from lookup_test_domain import model_registry\n"
+        "model_registry['available'] = 'primary'\n"
+        "model_registry['duplicate'] = 'primary'\n", encoding='utf-8')
+    (secondary / '__init__.py').write_text(
+        "from lookup_test_domain import model_registry\n"
+        "model_registry['duplicate'] = 'secondary'\n", encoding='utf-8')
+
+    script = (
+        "import sys\n"
+        "from brainscore_core.plugin_management.import_plugin import import_plugin\n"
+        "from lookup_test_domain import model_registry\n"
+        "identifier = sys.argv[1]\n"
+        "import_plugin('lookup_test_domain', 'models', identifier)\n"
+        "print(model_registry[identifier])\n"
+    )
+    result = subprocess.run(
+        [sys.executable, *python_flags, '-c', script, identifier],
+        cwd=Path(__file__).resolve().parents[2],
+        env=dict(os.environ, PYTHONPATH=str(tmp_path), PYTHONOPTIMIZE='0', BS_INSTALL_DEPENDENCIES='no'),
+        capture_output=True, text=True,
+    )
+    if expected_message is None:
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == 'primary'
+    else:
+        assert result.returncode != 0, result.stdout
+        assert result.stderr.splitlines()[-1] == f'AssertionError: {expected_message}'
 
 
 class TestImportPlugin:
