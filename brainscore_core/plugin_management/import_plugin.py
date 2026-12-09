@@ -19,6 +19,7 @@ class ImportPlugin:
         :param registry_prefix: the prefix or the registry in case it is different form the `plugin_type` directory,
             e.g. `stimulus_set`
         """
+        self._library_root = library_root
         self.plugin_type = plugin_type
         library_module = __import__(library_root)
         library_directory = Path(library_module.__file__).parent
@@ -39,8 +40,8 @@ class ImportPlugin:
         """
         plugins = [d.name for d in self.plugins_dir.iterdir() if d.is_dir()]
 
-        specified_plugin_dirname = None
-        plugin_registrations_count = 0
+        matching_plugins = []
+        registration = f"{self.registry_name}['{self.identifier}']"
         for plugin_dirname in plugins:
             if plugin_dirname.startswith('.') or plugin_dirname.startswith('_'):  # ignore e.g. __pycache__
                 continue
@@ -50,16 +51,23 @@ class ImportPlugin:
                 logger.warning(f"No __init__.py in {plugin_dirpath}")
                 continue
             with open(init_file, encoding='utf-8') as f:
-                plugin_registrations = [line for line in f if f"{self.registry_name}['{self.identifier}']"
-                                        in line.replace('\"', '\'')]
-                if len(plugin_registrations) > 0:
-                    specified_plugin_dirname = plugin_dirname
-                    plugin_registrations_count += 1
+                if any(registration in line.replace('"', "'") for line in f):
+                    matching_plugins.append(plugin_dirname)
 
-        assert plugin_registrations_count > 0, f"No registrations found for {self.identifier}"
-        assert plugin_registrations_count == 1, f"More than one registration found for {self.identifier}"
+        plugin_namespace = f'{self._library_root}.{self.plugin_type}'
+        if not matching_plugins:
+            raise AssertionError(
+                f'No plugin registered for {self.identifier!r} in {plugin_namespace!r}. '
+                'Check the plugin ID and that the plugin is installed.'
+            )
+        if len(matching_plugins) > 1:
+            directories = ', '.join(sorted(matching_plugins))
+            raise AssertionError(
+                f'Multiple plugins registered for {self.identifier!r} in {plugin_namespace!r}. '
+                f'Matching directories are {directories}.'
+            )
 
-        return specified_plugin_dirname
+        return matching_plugins[0]
 
     def install_requirements(self):
         """
