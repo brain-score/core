@@ -490,6 +490,15 @@ def test_no_checkout_stamps_none(monkeypatch, tmp_path):
     assert _score_environment()["code_commits"]["stand_in_package"] is None
 
 
+def test_a_package_that_was_not_imported_states_it(monkeypatch):
+    """Not imported is a stated value, not an unknown commit (None)."""
+    import sys
+    from brainscore_core import environment_check
+    monkeypatch.delitem(sys.modules, "absent_package", raising=False)
+    monkeypatch.setattr(environment_check, "_BRAINSCORE_PACKAGES", (("absent_package", "absent"),))
+    assert environment_check._score_environment()["code_commits"] == {"absent_package": "not imported"}
+
+
 def test_software_keys_are_installed_distribution_names():
     from brainscore_core.environment_check import _score_environment
     # The names that readers of a score depend on; a new entry does not fail this test.
