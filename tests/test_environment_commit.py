@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from brainscore_core import environment_check
-from brainscore_core.environment_check import _git_commit, _installed
+from brainscore_core.environment_check import _installed, code_commit
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
@@ -21,14 +21,14 @@ def _checkout(root: Path, package: str = "pkg") -> Path:
 
 def test_an_editable_checkout_gives_its_commit(tmp_path):
     package = _checkout(tmp_path / "project")
-    assert _git_commit(package) == COMMIT
+    assert code_commit(package) == COMMIT
 
 
 def test_a_package_in_a_venv_inside_an_unrelated_repository_gives_none(tmp_path):
     _checkout(tmp_path / "unrelated")       # an unrelated repository with its own commit
     site = tmp_path / "unrelated" / ".venv" / "lib" / "site-packages"
     (site / "pkg").mkdir(parents=True)
-    assert _git_commit(site / "pkg") is None
+    assert code_commit(site / "pkg") is None
 
 
 def test_a_worktree_git_file_with_a_relative_gitdir_resolves(tmp_path):
@@ -45,13 +45,13 @@ def test_a_worktree_git_file_with_a_relative_gitdir_resolves(tmp_path):
     relative = Path(*([".."] * 2), "main", ".git", "worktrees", "w")
     (worktree / ".git").write_text(f"gitdir: {relative}\n")
     assert (worktree / relative / "HEAD").is_file()
-    assert _git_commit(worktree / "pkg") == COMMIT[::-1]
+    assert code_commit(worktree / "pkg") == COMMIT[::-1]
 
 
 def test_a_head_file_that_is_not_utf8_gives_none(tmp_path):
     package = _checkout(tmp_path / "project")
     (tmp_path / "project" / ".git" / "HEAD").write_bytes(b"\xff\xfe\x00bad")
-    assert _git_commit(package) is None
+    assert code_commit(package) is None
 
 
 def test_a_broken_dist_info_gives_none(monkeypatch):
@@ -72,19 +72,24 @@ def _archive(root: Path, commit_file=None) -> Path:
 
 
 def test_an_archive_states_its_commit_in_a_commit_file(tmp_path):
-    assert _git_commit(_archive(tmp_path / "a", COMMIT + "\n")) == COMMIT
+    assert code_commit(_archive(tmp_path / "a", COMMIT + "\n")) == COMMIT
 
 
 @pytest.mark.parametrize("content", ["", "main\n", COMMIT[:39], COMMIT.upper(), COMMIT + "0"])
 def test_a_commit_file_that_names_no_commit_gives_none(tmp_path, content):
-    assert _git_commit(_archive(tmp_path / "a", content)) is None
+    assert code_commit(_archive(tmp_path / "a", content)) is None
 
 
 def test_an_archive_without_a_commit_file_gives_none(tmp_path):
-    assert _git_commit(_archive(tmp_path / "a")) is None
+    assert code_commit(_archive(tmp_path / "a")) is None
 
 
 def test_a_checkout_ignores_a_commit_file(tmp_path):
     package = _checkout(tmp_path / "project")
     (tmp_path / "project" / "COMMIT").write_text("f" * 40)
-    assert _git_commit(package) == COMMIT
+    assert code_commit(package) == COMMIT
+
+
+def test_the_commit_reader_is_public_and_the_private_name_is_gone():
+    assert 'code_commit' in environment_check.__all__
+    assert not hasattr(environment_check, '_git_commit')

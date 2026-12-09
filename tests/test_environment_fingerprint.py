@@ -406,3 +406,28 @@ def test_bit_for_bit_keeps_the_other_conditions():
     unknown = _attrs()
     unknown['code_commits']['brainscore_core'] = None
     assert not bit_for_bit_comparable(unknown, unknown)
+
+
+def test_bit_for_bit_reads_a_package_not_imported_as_a_stated_value():
+    from brainscore_core.environment_check import bit_for_bit_comparable
+    both, one = _attrs(), _attrs()
+    both['code_commits']['brainscore_vision'] = 'not imported'
+    one['code_commits']['brainscore_vision'] = 'b' * 40
+    assert bit_for_bit_comparable(both, both)          # both not imported: equal for that package
+    assert not bit_for_bit_comparable(both, one)       # not imported against a commit
+    unknown = _attrs()
+    unknown['code_commits']['brainscore_vision'] = None
+    assert not bit_for_bit_comparable(unknown, unknown)  # unknown stays not comparable
+
+
+def test_bit_for_bit_leaves_out_the_commits_of_the_named_packages():
+    from brainscore_core.environment_check import bit_for_bit_comparable
+    first, second = _attrs(), _attrs()
+    first['code_commits']['brainscore'] = 'b' * 40
+    second['code_commits']['brainscore'] = None
+    assert not bit_for_bit_comparable(first, second)
+    assert bit_for_bit_comparable(first, second, commits_left_out=['brainscore'])
+    assert not bit_for_bit_comparable(first, _attrs(accelerator='mps'), commits_left_out=['brainscore'])
+    no_commits = {'software': _attrs()['software']}
+    assert not bit_for_bit_comparable(no_commits, no_commits)
+    assert bit_for_bit_comparable(no_commits, first, commits_left_out=['brainscore_core', 'brainscore'])

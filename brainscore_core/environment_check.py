@@ -2,8 +2,10 @@
 
 Public API: ``check_env_bounds`` (drift messages only), ``describe_env`` (one
 row per checked package, passing or not), ``warn_on_drift`` (the warning
-``import brainscore_core`` emits) and ``environment_fingerprint`` (the hash of
-the installed package list that every score's ``software`` carries).
+``import brainscore_core`` emits), ``environment_fingerprint`` (the hash of
+the installed package list that every score's ``software`` carries),
+``bit_for_bit_comparable`` (whether two scores may be compared bit for bit) and
+``code_commit`` (the commit of the checkout that holds a package folder).
 ``python -m brainscore.doctor`` prints ``describe_env`` as a table and the
 fingerprint.
 
@@ -50,7 +52,10 @@ import re
 import sys
 from importlib.metadata import version, PackageNotFoundError
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Collection, Dict, List, Optional, Tuple
+
+__all__ = ["UNAVAILABLE", "bit_for_bit_comparable", "check_env_bounds", "code_commit", "describe_env",
+           "environment_distributions", "environment_fingerprint", "math_threads", "warn_on_drift"]
 
 # (distribution name, ok(version_tuple) -> bool, human-readable bound)
 _BOUNDS = [
@@ -274,7 +279,8 @@ def environment_fingerprint() -> str:
     digest and never an exception: a finished score and the doctor keep running.
     Two scores are compared bit for bit only when their fingerprints are equal and
     not unavailable, their ``accelerator`` values are equal, their ``math_threads``
-    records are equal and stated, and every code commit is known and equal.
+    records are equal and stated, and every code commit is known and equal
+    (``'not imported'`` is a stated value: equal only to itself).
     """
     try:
         own = {_normalized(distribution) for _module, distribution in _BRAINSCORE_PACKAGES}
@@ -332,12 +338,16 @@ def math_threads() -> str:
     return ",".join(sorted(parts + pools))
 
 
-def bit_for_bit_comparable(first: dict, second: dict) -> bool:
+def bit_for_bit_comparable(first: dict, second: dict, commits_left_out: Collection[str] = ()) -> bool:
     """Whether two score ``attrs`` mappings may be compared bit for bit (the rule of ``environment_fingerprint``).
 
     True only when the fingerprints are equal and stated, ``accelerator`` and
     ``math_threads`` are equal and stated (a record missing or with a ``not stated`` part
-    never counts), and every code commit is known and equal.
+    never counts), and every code commit is known and equal. ``'not imported'`` is a
+    stated value: two records that both state it for a package are equal for that
+    package, and it is not equal to a commit; None (unknown) is never comparable.
+    ``commits_left_out`` names packages whose commits are not compared (a caller that
+    compares them itself); with names given, records with no other commit are comparable.
     """
     def stated(value):
         return isinstance(value, str) and "not stated" not in value and not value.startswith(UNAVAILABLE)
@@ -346,8 +356,9 @@ def bit_for_bit_comparable(first: dict, second: dict) -> bool:
         a, b = (entry.get(key) for entry in software)
         if not (stated(a) and a == b):
             return False
-    commits = [attrs.get("code_commits") or {} for attrs in (first, second)]
-    return (commits[0] == commits[1] and bool(commits[0])
+    commits = [{package: commit for package, commit in (attrs.get("code_commits") or {}).items()
+                if package not in commits_left_out} for attrs in (first, second)]
+    return (commits[0] == commits[1] and (bool(commits[0]) or bool(commits_left_out))
             and all(commit is not None for commit in commits[0].values()))
 
 
@@ -367,7 +378,7 @@ def _project_folder(directory: Path) -> Optional[Path]:
     return None
 
 
-def _git_commit(directory: Path) -> Optional[str]:
+def code_commit(directory: Path) -> Optional[str]:
     """The commit of the checkout that holds the package in ``directory``; None if there is none.
 
     Only the package's own project folder is looked at, never a folder above it:
@@ -417,8 +428,9 @@ def _score_environment() -> Dict[str, Dict[str, Optional[str]]]:
 
     Versions come from the installed metadata (None when absent). A commit is
     read only for a Brain-Score package already imported, from the checkout its
-    files are in (None outside a git checkout); the installed version of an
-    editable package does not say which checkout runs. ``software`` also has
+    files are in (None, unknown, outside a git checkout); a package the process did
+    not import states ``'not imported'``. The installed version of an editable
+    package does not say which checkout runs. ``software`` also has
     ``environment_fingerprint`` (every installed package and version) and
     ``accelerator`` (the accelerator torch can use) and ``math_threads`` (the threads of
     the math libraries).
@@ -434,5 +446,8 @@ def _score_environment() -> Dict[str, Dict[str, Optional[str]]]:
     for module_name, _distribution in _BRAINSCORE_PACKAGES:
         module = sys.modules.get(module_name)
         path = getattr(module, "__file__", None)
-        commits[module_name] = _git_commit(Path(path).resolve().parent) if path else None
+        if module is None:
+            commits[module_name] = "not imported"
+        else:
+            commits[module_name] = code_commit(Path(path).resolve().parent) if path else None
     return {"software": software, "code_commits": commits}

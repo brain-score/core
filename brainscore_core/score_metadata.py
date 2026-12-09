@@ -52,7 +52,8 @@ def stamp_score_metadata(
     change numbers, the four Brain-Score packages, ``environment_fingerprint``,
     ``accelerator`` and ``math_threads`` (the threads of the math libraries);
     ``attrs['code_commits']``
-    the commit of each imported Brain-Score package's checkout.
+    the commit of each imported Brain-Score package's checkout (``'not imported'``
+    for a package the process did not import).
     ``attrs['provenance']`` copies the provenance entries the run's sessions
     noted (``note_session(..., provenance=)``; rule 6.3), sorted by content; a
     subject that noted none (an old model through an adapter, a custom subject)

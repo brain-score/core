@@ -6,7 +6,7 @@ import pytest
 
 PUBLIC_MODULES = ('brainscore_core', 'contract', 'streaming', 'streaming_helpers', 'session_drivers', 'events',
                   'io_catalog', 'responses', 'response_formats', 'execution_plan', 'memory', 'compatibility',
-                  'preflight', 'score_status', 'legacy_facade', 'time_axis', 'extraction_cache', 'environment')
+                  'preflight', 'score_status', 'legacy_facade', 'time_axis', 'extraction_cache', 'environment', 'environment_check')
 
 
 def _module(name):
