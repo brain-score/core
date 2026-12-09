@@ -2,8 +2,10 @@
 
 Public API: ``check_env_bounds`` (drift messages only), ``describe_env`` (one
 row per checked package, passing or not), ``warn_on_drift`` (the warning
-``import brainscore_core`` emits) and ``environment_fingerprint`` (the hash of
-the installed package list that every score's ``software`` carries).
+``import brainscore_core`` emits), ``environment_fingerprint`` (the hash of
+the installed package list that every score's ``software`` carries),
+``bit_for_bit_comparable`` (whether two scores may be compared bit for bit) and
+``code_commit`` (the commit of the checkout that holds a package folder).
 ``python -m brainscore.doctor`` prints ``describe_env`` as a table and the
 fingerprint.
 
@@ -51,6 +53,9 @@ import sys
 from importlib.metadata import version, PackageNotFoundError
 from pathlib import Path
 from typing import Collection, Dict, List, Optional, Tuple
+
+__all__ = ["UNAVAILABLE", "bit_for_bit_comparable", "check_env_bounds", "code_commit", "describe_env",
+           "environment_distributions", "environment_fingerprint", "math_threads", "warn_on_drift"]
 
 # (distribution name, ok(version_tuple) -> bool, human-readable bound)
 _BOUNDS = [
@@ -373,7 +378,7 @@ def _project_folder(directory: Path) -> Optional[Path]:
     return None
 
 
-def _git_commit(directory: Path) -> Optional[str]:
+def code_commit(directory: Path) -> Optional[str]:
     """The commit of the checkout that holds the package in ``directory``; None if there is none.
 
     Only the package's own project folder is looked at, never a folder above it:
@@ -444,5 +449,5 @@ def _score_environment() -> Dict[str, Dict[str, Optional[str]]]:
         if module is None:
             commits[module_name] = "not imported"
         else:
-            commits[module_name] = _git_commit(Path(path).resolve().parent) if path else None
+            commits[module_name] = code_commit(Path(path).resolve().parent) if path else None
     return {"software": software, "code_commits": commits}
