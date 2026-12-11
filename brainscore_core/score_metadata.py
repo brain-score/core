@@ -60,9 +60,10 @@ def stamp_score_metadata(
     gets one entry whose facts are ``'not stated'``.
 
     ``attrs['requested_outputs']`` names the outputs the benchmark requested (not the
-    subject's declared ``out_channels``), ``attrs['subject_identifier']`` the scored
-    subject and ``attrs['entry_point']`` the ``score()`` that made the score
-    (``'brainscore'``, ``'brainscore_vision'`` or ``'brainscore_language'``).
+    subject's declared ``out_channels``) and ``attrs['entry_point']`` the ``score()`` that
+    made the score (``'brainscore'``, ``'brainscore_vision'`` or ``'brainscore_language'``).
+    The score names its subject by ``attrs['model_identifier']``, which the ``score()``
+    of each package writes; this function writes no subject name.
     """
     if benchmark_identifier is not None:
         recorded = score.attrs.get("benchmark_identifier", benchmark_identifier)
@@ -78,11 +79,10 @@ def stamp_score_metadata(
     score.attrs["in_channels"] = _sorted_tuple(getattr(subject, "in_channels", ()))
     score.attrs["subject_traits"] = _sorted_tuple(getattr(subject, "traits", ()))
     score.attrs["requested_outputs"] = _sorted_tuple(requested_channels)
-    score.attrs["subject_identifier"] = getattr(subject, "identifier", None)
     score.attrs["entry_point"] = entry_point
     score.attrs["response"] = measures.responses if measures is not None else ()
     score.attrs["provenance"] = _measures.provenance_attrs(
-        measures, score.attrs["subject_identifier"])
+        measures, getattr(subject, "identifier", None))
     if measures is not None:
         score.attrs.update(_measures.execution_attrs(measures))
     score.attrs.update(_score_environment())

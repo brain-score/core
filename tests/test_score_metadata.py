@@ -65,7 +65,7 @@ def test_stamp_score_metadata_adds_provenance_and_preserves_existing_attrs():
     assert score.attrs["requested_outputs"] == ("neural:IT",)
     assert score.attrs["response"] == ()
     assert "protocol" not in score.attrs and "measure" not in score.attrs
-    assert score.attrs["subject_identifier"] == "subject"
+    assert "subject_identifier" not in score.attrs
     assert score.attrs["entry_point"] == "test-harness"
 
 
