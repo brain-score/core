@@ -776,6 +776,10 @@ def check_memory(
     # compression; a mis-named benchmark).
     estimated_metric_memory = estimate_metric_memory(
         benchmark, n_features=metric_fw, n_stimuli=metric_obs, category=category, n_targets=n_targets)
+    if category == 'behavioral' and plan is not None and plan.metric_observations is not None:
+        # A readout the benchmark fits (a 'behavioral' plan that states the rows of its fit): a float64 copy of the
+        # fit rows and its scaled copy, and the coefficients of each label (n_targets).
+        estimated_metric_memory = 8 * metric_fw * (2 * metric_obs + n_targets)
     if runs_ceiling and category != 'behavioral':
         estimated_ceiling_memory = estimate_metric_memory(
             benchmark, n_features=n_targets, n_stimuli=metric_obs, category=category, n_targets=n_targets)

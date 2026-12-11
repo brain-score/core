@@ -74,7 +74,10 @@ class ExecutionPlan:
       estimate then counts ``activation_dtype_bytes`` per value and one time bin.
     - ``metric_observations``: rows the metric actually fits over, AFTER any
       per-run sample exclusions / aggregation. Defaults to
-      ``n_extraction_presentations``; declare it when they genuinely differ.
+      ``n_extraction_presentations``; declare it when they genuinely differ. With
+      ``metric_category='behavioral'`` a declared value states that the benchmark fits a
+      readout over these rows (``n_targets``: its labels); with none, a behavioral metric
+      fits nothing.
     - ``metric_feature_width``: feature width the metric SEES after PCA /
       compression / windowing (e.g. window x SVD-cap). May be an upper bound when
       it depends on the model's raw width; the estimate is DECLARED, not exact, so

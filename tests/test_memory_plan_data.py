@@ -194,3 +194,13 @@ def test_the_copy_of_a_subject_that_does_not_split_is_counted_by_its_widest_laye
     with pytest.raises(memory.MemoryError, match=re.escape('copy of the largest part: 320000.0 GB')), \
             patch('psutil.Process', side_effect=lambda *_: MagicMock(**{'memory_info.return_value.rss': 0})):
         memory.check_memory(OneEvent(), _benchmark(part_copy_bytes=8, layers_per_pass=layers_per_pass))
+
+
+@pytest.mark.parametrize('fit_rows, metric_gb', [(10 ** 6, 16.0), (None, 0.0)])
+def test_a_behavioral_plan_that_states_the_rows_of_its_fit_counts_a_readout_fit(fit_rows, metric_gb, caplog):
+    # 8 bytes x 1000 features x (2 copies of 10**6 fit rows + 2 labels) = 16.0 GB; no fit rows stated: no fit.
+    plan = ExecutionPlan(n_extraction_presentations=10 ** 6, feature_width=1000, metric_observations=fit_rows,
+                         metric_category='behavioral', runs_ceiling_metric=False, n_targets=2)
+    benchmark = SimpleNamespace(identifier='made-up', execution_plan=plan, requested_output_channels={'neural:IT'})
+    _, line = _estimate(Layered(), benchmark, caplog)
+    assert float(re.search(r'metric: ([\d.]+) GB', line).group(1)) == metric_gb
