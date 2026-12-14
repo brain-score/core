@@ -1,4 +1,7 @@
-"""Canonical dataset and license vocabularies for schema 2.0 metadata.
+"""Canonical vocabularies for schema 2.0 metadata.
+
+Models: datasets and licenses. Benchmarks: the tokens of each controlled path
+and the task words.
 
 Unlisted values produce warnings, never validation errors, so existing plugin
 metadata keeps loading. Use ``other`` with free text (dataset ``name``, or
@@ -176,7 +179,12 @@ def is_other(value):
 
 
 def vocabulary_warnings(document):
-    """List unlisted dataset and license values; never raises for them."""
+    """List unlisted dataset and license values; never raises for them.
+
+    A benchmark document gets the warnings of ``benchmark_warnings``.
+    """
+    if "benchmarks" in document:
+        return benchmark_warnings(document)
     warnings = []
     for model, entry in document["models"].items():
         for path in DATASET_PATHS:
@@ -197,4 +205,118 @@ def vocabulary_warnings(document):
             f"{model} /legal/license: {license!r} is not an SPDX ID from the list; "
             + (f"use {hint!r}" if hint else "use a listed ID or 'other: <text>'")
         )
+    return warnings
+
+
+# Benchmark tokens (design section 2.4). Each vocabulary also accepts ``other``,
+# which validates and gives a warning. The language additions are in the same
+# set: one vocabulary for each path serves both domains.
+BENCHMARK_TOKENS = {
+    "/common/benchmark_type": ("neural", "behavioral"),
+    "/common/data_public": ("yes", "partial", "no"),
+    "/common/data_normalized": ("yes", "no", "unclear"),
+    "/common/overall_confidence": ("high", "medium", "low"),
+    "/subjects/species": ("human", "macaque"),
+    "/subjects/species_of_subject": ("human", "macaque"),
+    "/subjects/awake_or_anesthetized": ("awake", "anesthetized"),
+    "/subjects/subject_expertise": ("naive",),
+    "/recording/brain_region": ("v1", "v2", "v4", "it", "language_network"),
+    "/recording/hemisphere": ("both", "left"),
+    "/experimental_paradigm/feedback": ("yes", "no", "practice_only"),
+    "/reliability/ceiling/correction": (
+        "spearman_brown",
+        "none",
+        "divide_by_sqrt_split_half_r",
+        "subject_extrapolation",
+    ),
+    "/reliability/ceiling/unit_of_reliability": (
+        "voxel",
+        "vertex",
+        "voxel_vertex",
+        "unit",
+        "animal",
+        "subject",
+        "subject_pair",
+        "trial",
+        "triplet",
+        "population_distribution",
+        "froi",
+    ),
+    "/evaluation/data_splits/train_test_overlap": ("none", "partial"),
+}
+
+# Task words of the leaderboard task filter: the Tag dictionary rows of the two
+# task paths in the vision (2026-11-24) and language (2026-11-30) workbooks.
+# A word that is not listed gives a warning, never an error.
+TASK_WORDS = {
+    "/subjects/task_during_recording": (
+        "anesthetized",
+        "button-press",
+        "categorization",
+        "comprehension-questions",
+        "continuous-recognition",
+        "fixation",
+        "listening",
+        "match-to-sample",
+        "oddball-detection",
+        "passive-viewing",
+        "probe-task",
+        "reading",
+        "reward",
+    ),
+    "/experimental_paradigm/paradigm": (
+        "2afc",
+        "categorization",
+        "free-naming",
+        "masked",
+        "match-to-sample",
+        "nafc",
+        "no-paper",
+        "odd-one-out",
+        "self-paced-reading",
+        "visual-search",
+    ),
+}
+
+
+def benchmark_warnings(document):
+    """List the warnings of a validated benchmark document; never raises for them."""
+    from .benchmarks import FIELD_SPECS, companion, has_key
+
+    warnings = []
+    for identifier, entry in document["benchmarks"].items():
+        for path in FIELD_SPECS:
+            if not has_key(entry, path):
+                continue
+            value = get_path(entry, path)
+            if path in BENCHMARK_TOKENS and value == OTHER:
+                warnings.append(
+                    f"{identifier} {path}: 'other' is not a listed word; "
+                    "add the word to the vocabulary or explain it in the description"
+                )
+            if path in TASK_WORDS:
+                for word in companion(entry, path, "tags") or []:
+                    if word not in TASK_WORDS[path]:
+                        warnings.append(
+                            f"{identifier} {path}_tags: task word {word!r} is not listed"
+                        )
+            description = companion(entry, path, "description")
+            if (
+                value is not None
+                and description is not None
+                and description.strip() == str(value).strip()
+            ):
+                warnings.append(
+                    f"{identifier} {path}_description: equal to its value; remove it"
+                )
+        used = {
+            ref
+            for assertion in entry.get("assertions", [])
+            for ref in assertion.get("sources", [])
+        }
+        for name in entry.get("sources", {}):
+            if name not in used:
+                warnings.append(
+                    f"{identifier} sources: {name!r} is not used by an assertion"
+                )
     return warnings

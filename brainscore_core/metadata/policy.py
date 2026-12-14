@@ -63,3 +63,47 @@ def is_verified(entry, path):
     if not assertions:
         return False
     return max(assertions, key=lambda a: len(a["path"]))["status"] == "verified"
+
+
+def locked(entry, path, fixed, stated):
+    """Status lock of a path whose value is ``stated`` or not (benchmark rule).
+
+    A path in ``fixed`` is locked. A stated value is locked when ``is_verified``.
+    A path with no stated value is locked only by a ``verified`` assertion on the
+    path itself, not by one on its section.
+    """
+    if path in fixed:
+        return True
+    if stated:
+        return is_verified(entry, path)
+    return any(
+        a["path"] == path and a["status"] == "verified"
+        for a in entry.get("assertions", [])
+    )
+
+
+def verified_changes(before, after, paths, fixed):
+    """Protected changes of one benchmark entry, by status only.
+
+    Reports each path of ``paths`` where a field that is locked in ``before``
+    has another value, companion or evidence in ``after``; any change of a path
+    in ``fixed``; and each path that is verified in ``after`` and was not in
+    ``before`` (self-certification). When ``after`` is None (the entry left the
+    file), reports the verified paths of ``before``.
+    """
+    from .benchmarks import field_state
+
+    def verified(entry, path):
+        return locked(entry, path, (), field_state(entry, path)[3])
+
+    if after is None:
+        return sorted(path for path in paths if verified(before, path))
+    changed = []
+    for path in paths:
+        differs = field_state(before, path) != field_state(after, path) or evidence(
+            before, path
+        ) != evidence(after, path)
+        was = verified(before, path)
+        if (differs and (was or path in fixed)) or (verified(after, path) and not was):
+            changed.append(path)
+    return sorted(changed)
