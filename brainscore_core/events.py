@@ -1,16 +1,11 @@
 """Input/output event dataclasses for the Brain-Score subject contract."""
 
-from .streaming import StreamEvent
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
 __all__ = [
     'Selection', 'Perturbation', 'StateChange', 'PerturbationApplied',
 ]
-
-if TYPE_CHECKING:  # annotation-only; resolved against the vendored brainio
-    from brainscore_core.supported_data_standards.brainio.assemblies import (
-        NeuroidAssembly, BehavioralAssembly)
 
 
 @dataclass
@@ -139,30 +134,3 @@ class PerturbationApplied:
     perturbation: 'Perturbation'
     applied_at: float = 0.0
     metadata: Dict[str, Any] = field(default_factory=dict)
-
-
-# Input event type for process().
-#
-# The union spans two orthogonal axes, flattened here for single-dispatch:
-#   - PAYLOAD axis (what is presented): a StimulusSet (a table, one row per moment).
-#   - PROTOCOL axis (mode of engagement): perceive (open-loop batch readout),
-#     interact (closed-loop: a row, a mapping of channel -> payload), perturb
-#     (intervention, StateChange).
-# A bare StimulusSet is the degenerate *perceive* case; StateChange is a pure
-# intervention that carries no stimulus; a row is one closed-loop step. A message
-# between models is a ``text`` event or row entry with the sender in ``meta``.
-# StimulusSet is a forward ref to avoid a hard BrainIO dependency in core; the
-# runtime type check happens at dispatch time inside BrainScoreModel.process().
-_InputEvent = Union['StimulusSet', StateChange, Mapping[str, Any], StreamEvent]  # type: ignore[name-defined]
-
-# Output event type for process(). Symmetric with _InputEvent: every process()
-# call returns one of these members, and the union grows by ADDING a member when
-# a benchmark needs a new output shape, never by changing the Subject ABC.
-#   - NeuroidAssembly    - neural recording; forward ref so core stays free of a
-#                          hard BrainIO import
-#   - BehavioralAssembly - behavioral readout / generation; forward ref likewise
-#   - PerturbationApplied - state-change acknowledgement + reset handle
-#   - Mapping[str, Any]  - one closed-loop step's outputs: output channel -> payload
-#   - StreamEvent        - one event on a channel
-_OutputEvent = Union['NeuroidAssembly', 'BehavioralAssembly',
-                    PerturbationApplied, Mapping[str, Any], StreamEvent]
