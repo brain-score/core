@@ -374,11 +374,6 @@ def _collect_neural_events(channel: str,
                            dims=["presentation", "neuroid"])
 
 
-def _is_neural_assembly_payload(payload) -> bool:
-    dims = getattr(payload, "dims", None)
-    return dims is not None and "presentation" in dims and "neuroid" in dims
-
-
 def _collect_behavior_events(events: list[StreamEvent]) -> BehavioralAssembly:
     label_set = _behavior_label_set(events)
     values = []

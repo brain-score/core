@@ -59,7 +59,6 @@ _TOLERANCE = 1e-4          # absolute, on the sum of a probability row
 _LOG_TOLERANCE = 1e-6      # nats: a log probability up to this far above 0 is a rounded 0
 _CONVERSIONS = ('argmax', 'softmax', 'softmax_argmax')
 _CATEGORIES = ('behavioral', 'model-derived')
-_ORIGINS = ('native', 'derived')
 _PARSERS = ('model', 'library')
 _UNITS = ('nats', 'bits')
 _RT_UNITS = ('ms', 'monotone')
