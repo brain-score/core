@@ -222,6 +222,8 @@ def _canonical(value, active):
     torch = sys.modules.get('torch')
     if torch is not None and isinstance(value, torch.Tensor):
         return _tensor_content(value)
+    if torch is not None and isinstance(value, torch.dtype):
+        return {'torch_dtype': str(value)}
     if isinstance(value, np.dtype):
         return {'dtype': str(value)}
     if isinstance(value, bytes):
