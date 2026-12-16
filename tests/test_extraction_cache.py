@@ -3,6 +3,7 @@ import functools
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -64,6 +65,47 @@ def test_model_weights_and_buffers_change_fingerprint(dtype):
     assert before != after
     model.scale.add_(1)
     assert after != fingerprint(model_config(model))
+
+
+def test_a_state_with_a_torch_dtype_has_a_key_for_each_dtype():
+    """A model config of transformers 5 is a dataclass whose ``dtype`` field holds a torch.dtype,
+    on the config and on each nested config."""
+    import dataclasses
+    import torch
+
+    @dataclasses.dataclass
+    class Config:
+        dtype: object = None
+        hidden_size: int = 8
+        text_config: object = None
+
+    def config(dtype):
+        return Config(dtype=dtype, text_config=Config(dtype=dtype))
+
+    assert extraction_fingerprint(config(torch.float16)) is not None
+    assert fingerprint(config(torch.float16)) == fingerprint(config(torch.float16))
+    assert fingerprint(config(torch.float16)) != fingerprint(config(torch.float32))
+    assert fingerprint({'dtype': torch.float16}) != fingerprint({'dtype': 'torch.float16'})
+
+
+def _present_state(name):
+    import torch
+    return {
+        'plain': {'b': {3, 1}, 'a': [2, 3], 'c': None, 'd': 0.5},
+        'numpy': {'dtype': np.dtype('float32'), 'mean': np.array([0.5, 0.25]), 'scale': np.float32(2),
+                  'path': Path('a/b')},
+        'tensor': {'weights': torch.arange(4, dtype=torch.float32).reshape(2, 2), 'names': ('x', 'y')},
+    }[name]
+
+
+@pytest.mark.parametrize('name, key', [
+    ('plain', 'v2-e2e19a34cbad7e211fa2d8570255c3cbeefc8e4224bf1eab46a9d0f2ea0094eb'),
+    ('numpy', 'v2-5c80c014f64cdc3ed0e7094a500f6d1e00da101abd5d9c6f067bdef0e142e9a3'),
+    ('tensor', 'v2-665d1dec97f5efa0b6699aeaa3cffdd019f6a47abb7ccd433916b54b92d128cb'),
+])
+def test_the_keys_of_present_states_do_not_change(name, key):
+    """Digests recorded before the torch.dtype rule; a change here invalidates stored activations."""
+    assert fingerprint(_present_state(name)) == key
 
 
 def test_unreadable_file_bypasses_cache(tmp_path, monkeypatch):
