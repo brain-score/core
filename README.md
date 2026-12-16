@@ -16,6 +16,11 @@ subjects with compatible inputs, outputs and methods.
 
 See the [Documentation](https://brain-score-core.readthedocs.io) for more details.
 
+## Install
+
+For the Unified Model Interface, `core`, `vision`, `language` and `unified` are installed together from their
+checkouts: see [the install page of unified](https://github.com/KartikP/brainscore-unified/blob/unified-model-interface-v2/docs/guides/install.md).
+
 Brain-Score is made by and for the community. To contribute,
 please [send in a pull request](https://github.com/brain-score/core/pulls).
 
