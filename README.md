@@ -33,6 +33,13 @@ Consumers install core from a full approved Git commit SHA supplied through
 website build and domain workflows. Keep metadata publication disabled until
 database migrations, review protections, and the dev rehearsal are complete.
 
+## Development
+
+```sh
+uv sync && uv run pytest          # with uv
+python -m pip install -e ".[test]" && pytest   # with pip / conda
+```
+
 ## License
 
 MIT license
