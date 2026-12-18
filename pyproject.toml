@@ -14,11 +14,13 @@ requires-python = ">=3.11"
 dependencies = [
     "PyYAML>=6.0.3,<7", # metadata contract
     "tqdm",
-    "numpy>=1.21,<2.0",
+    "numpy>=1.21",
     "boto3>=1.26", # AWS S3 client for brainio lite; the floor stops resolvers backtracking to boto3 0.x, whose botocore 0.x fails to import on Python 3.10+
     "netCDF4", # NetCDF file format for brainio lite
-    "xarray<2022.6",  # groupby bug was introduced in index refactor: https://github.com/pydata/xarray/issues/6836
-    "pandas<3", # DataFrames for brainio lite; xarray<2022.6 cannot write pandas 3 string columns
+    # 2023.6 fixes groupby on multi-index levels (https://github.com/pydata/xarray/issues/6836);
+    # 2024.7 adds numpy 2 support in the netCDF4 backend
+    "xarray>=2024.7",
+    "pandas", # DataFrames for brainio lite
     "Pillow", # Image processing for brainio lite
     "psycopg2-binary", # postgres driver
     # submission

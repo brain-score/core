@@ -46,7 +46,7 @@ def test_reset_index():
         dims=['a', 'b']
     )
     assert assy["a"].variable.level_names == ["up", "down"]
-    assert list(assy.indexes) == ["a", "b"]
+    assert {"a", "b"} <= set(assy.indexes)  # xarray>=2022.6 also lists the level coordinates
     assy = assy.reset_index(list(assy.indexes))
     assert assy["a"].variable.level_names is None
     assert get_levels(assy) == []
