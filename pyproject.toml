@@ -37,6 +37,14 @@ test = [
     "pytest-mock",
     "requests-mock"]
 
+[dependency-groups]
+# Development environment; `uv sync` installs the `dev` group by default. With pip, use
+# `pip install -e ".[test]"` (or `pip install -e . --group dev` with pip>=25.1).
+# Known issue: `pip install --group dev` alone would install brainscore_core from PyPI; pip install
+# without the `-e` flag interprets `brainscore_core` it as a reference to the PyPI package rather
+# than a reference to the current local environment.
+dev = ["brainscore_core[test]"]
+
 [build-system]
 requires = [
     "setuptools>=65,<69",
