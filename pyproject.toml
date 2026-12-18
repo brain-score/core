@@ -4,7 +4,7 @@
 
 [project]
 name = "brainscore_core"
-version = "2.6.2"
+version = "2.6.3"
 description = ""
 authors = []
 license = { 'file' = 'LICENSE' }
