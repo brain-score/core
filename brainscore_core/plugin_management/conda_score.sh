@@ -29,12 +29,27 @@ get_plugin_dir() {
 MODEL_PLUGIN_DIR=$(get_plugin_dir "models" "$MODEL_ID")
 BENCHMARK_PLUGIN_DIR=$(get_plugin_dir "benchmarks" "$BENCHMARK_ID")
 
-# Only ever delete a directory that is a virtual environment (contains pyvenv.cfg, and is not a symlink),
-# so that a misconfigured path cannot remove anything else.
+# Environments created here carry a marker file, and only marked environments are ever deleted, so that a
+# misconfigured path (e.g. a project with an in-place virtual environment) cannot remove anything else.
+ENV_MARKER=.brainscore_env
 remove_venv() {
-    if [ -d "$1" ] && [ ! -L "$1" ] && [ -f "$1/pyvenv.cfg" ]; then
+    if [ -d "$1" ] && [ ! -L "$1" ] && [ -f "$1/$ENV_MARKER" ]; then
         rm -rf "$1"
     fi
+}
+# Create a uv environment at $1, which must either not exist, be an empty directory, or be a marked environment.
+create_venv() {
+    remove_venv "$1"
+    if [ -d "$1" ] && [ ! -L "$1" ] && [ -z "$(ls -A "$1")" ]; then
+        rmdir "$1"
+    fi
+    if [ -e "$1" ] || [ -L "$1" ]; then
+        echo "Error: $1 exists and is neither empty nor an environment created by brainscore; not using it"
+        return 1
+    fi
+    # write the marker before creating the environment, so that a partially created environment is cleaned up too
+    mkdir -p "$1" && echo "Environment created by brainscore_core; deleted on teardown." > "$1/$ENV_MARKER" &&
+        uv venv "$1" --allow-existing --seed --python "$PYTHON_VERSION"  # --seed installs pip
 }
 
 # The environment backend (conda or uv) is set by EnvironmentManager.
@@ -42,12 +57,7 @@ ENV_BACKEND=${BS_ENV_BACKEND:-conda}
 if [ "$ENV_BACKEND" = "uv" ]; then
     ENV_PATH="$ENVS_DIR/$ENV_NAME"
     echo "Creating new uv environment: $ENV_PATH"
-    remove_venv "$ENV_PATH"
-    if [ -e "$ENV_PATH" ] || [ -L "$ENV_PATH" ]; then
-        echo "Error: $ENV_PATH exists and is not a virtual environment; not overwriting it"
-        exit 1
-    fi
-    uv venv "$ENV_PATH" --seed --python "$PYTHON_VERSION" || {  # --seed installs pip
+    create_venv "$ENV_PATH" || {
         echo "Error: Failed to create uv environment"
         exit 1
     }

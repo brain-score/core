@@ -86,6 +86,7 @@ class TestUvBackend:
         environment_manager = EnvironmentManager()
         environment_manager.env_path.mkdir()
         (environment_manager.env_path / 'pyvenv.cfg').touch()
+        (environment_manager.env_path / em.ENV_MARKERS['uv']).touch()  # created by brainscore
         completed_process = environment_manager.teardown()
         assert completed_process.returncode == 0
         assert not environment_manager.env_path.exists()

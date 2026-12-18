@@ -10,8 +10,11 @@ BACKEND_ENV_VAR = 'BS_ENV_BACKEND'
 ENVS_DIR_ENV_VAR = 'BS_ENVS_DIR'
 ENV_PATH_ENV_VAR = 'BS_ENV_PATH'
 BACKENDS = ('conda', 'uv')
-# files marking a directory as an environment; only directories carrying the marker are ever deleted
-ENV_MARKERS = {'uv': 'pyvenv.cfg', 'conda': 'conda-meta'}
+# Files marking a directory as an environment; only directories carrying the marker are ever deleted.
+# uv environments are marked by test_plugin.sh / conda_score.sh, which only create them where nothing (or an empty
+# directory) was, so that e.g. a project folder containing an in-place virtual environment is never deleted.
+# conda environments always live in conda's own envs directory.
+ENV_MARKERS = {'uv': '.brainscore_env', 'conda': 'conda-meta'}
 
 
 def validate_env_name(env_name: str) -> str:
@@ -116,7 +119,7 @@ class EnvironmentManager:
             if not env_path.exists() and not env_path.is_symlink():
                 return subprocess.CompletedProcess(args=[], returncode=0)
             if not self._is_environment(env_path):
-                warnings.warn(f"Not removing {env_path}: it is not a virtual environment")
+                warnings.warn(f"Not removing {env_path}: it is not an environment created by brainscore")
                 return subprocess.CompletedProcess(args=[], returncode=1)
             shutil.rmtree(env_path, ignore_errors=True)
             return subprocess.CompletedProcess(args=[], returncode=0)

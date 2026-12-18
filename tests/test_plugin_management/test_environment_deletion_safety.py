@@ -1,7 +1,8 @@
 """
 Environment directories are deleted on teardown (and, with uv, before being re-created).
-These tests point the deletion logic at decoy directories holding data, and ensure that only actual environments
-are ever removed -- however the environment name, environment path, or environments directory are (mis)configured.
+These tests point the deletion logic at decoy directories holding data, and ensure that only environments created by
+brainscore are ever removed -- however the environment name, environment path, or environments directory are
+(mis)configured, and even if the decoy contains a virtual environment of its own (e.g. `python -m venv .` in a project).
 All paths are inside pytest's temporary directory. As a safety net in case the guards under test ever regress,
 `shutil.rmtree` (Python) and `rm` (shell scripts) are wrapped to refuse deleting anything outside of that directory.
 """
@@ -17,6 +18,7 @@ from brainscore_core.plugin_management import environment_manager as em
 from brainscore_core.plugin_management.environment_manager import EnvironmentManager, validate_env_name
 
 SCRIPTS_DIR = Path(em.__file__).parent
+UV_MARKER = em.ENV_MARKERS['uv']
 
 ESCAPING_NAMES = ['', '.', '..', '/', '/home/me', '../precious', 'a/b', '..\\precious', 'a\0b']
 VALID_NAMES = ['brainscore_123', 'models__alexnet', 'alexnet_less_variation_iteration=1_MajajHong2015.IT-pls',
@@ -45,13 +47,22 @@ def assert_intact(path: Path):
     assert (path / 'thesis.txt').read_text() == 'irreplaceable'
 
 
-def make_env(path: Path, marker: str = 'pyvenv.cfg') -> Path:
-    path.mkdir(parents=True)
-    if marker == 'conda-meta':
-        (path / marker).mkdir()
+def make_env(path: Path, kind: str = 'uv') -> Path:
+    """
+    :param kind: `uv` for an environment created by brainscore, `conda` for a conda environment,
+        or `in-place` for a project directory with data and a virtual environment created inside it (not by brainscore)
+    """
+    if kind == 'in-place':
+        make_decoy(path)
     else:
-        (path / marker).write_text('home = /usr/bin\n')
-    (path / 'lib').mkdir()
+        path.mkdir(parents=True)
+    if kind == 'conda':
+        (path / 'conda-meta').mkdir()
+    else:
+        (path / 'pyvenv.cfg').write_text('home = /usr/bin\n')
+        (path / 'lib').mkdir()
+    if kind == 'uv':
+        (path / UV_MARKER).write_text('Environment created by brainscore_core; deleted on teardown.\n')
     return path
 
 
@@ -85,22 +96,29 @@ class TestUvTeardown:
         assert_intact(decoy)
 
     def test_absolute_name_deletes_nothing(self, uv_manager, tmp_path):
-        decoy = make_env(tmp_path / 'outside')  # even an actual environment outside of the envs directory
+        decoy = make_env(tmp_path / 'outside')  # even a brainscore environment outside of the envs directory
         uv_manager.env_name = str(decoy)
         with pytest.raises(ValueError):
             uv_manager.teardown()
-        assert (decoy / 'pyvenv.cfg').is_file()
+        assert (decoy / UV_MARKER).is_file()
 
     def test_non_environment_directory_is_kept(self, uv_manager):
         decoy = make_decoy(uv_manager.env_path)
-        with pytest.warns(UserWarning, match='not a virtual environment'):
+        with pytest.warns(UserWarning, match='not an environment created by brainscore'):
             completed_process = uv_manager.teardown()
         assert completed_process.returncode != 0
         assert_intact(decoy)
 
+    def test_in_place_virtual_environment_is_kept(self, uv_manager):
+        project = make_env(uv_manager.env_path, kind='in-place')
+        with pytest.warns(UserWarning, match='not an environment created by brainscore'):
+            completed_process = uv_manager.teardown()
+        assert completed_process.returncode != 0
+        assert_intact(project)
+
     def test_conda_environment_is_kept(self, uv_manager):
-        conda_env = make_env(uv_manager.env_path, marker='conda-meta')
-        with pytest.warns(UserWarning, match='not a virtual environment'):
+        conda_env = make_env(uv_manager.env_path, kind='conda')
+        with pytest.warns(UserWarning, match='not an environment created by brainscore'):
             uv_manager.teardown()
         assert (conda_env / 'conda-meta').is_dir()
 
@@ -109,7 +127,7 @@ class TestUvTeardown:
         (target / 'thesis.txt').write_text('irreplaceable')
         uv_manager.envs_dir.mkdir(parents=True)
         uv_manager.env_path.symlink_to(target, target_is_directory=True)
-        with pytest.warns(UserWarning, match='not a virtual environment'):
+        with pytest.warns(UserWarning, match='not an environment created by brainscore'):
             uv_manager.teardown()
         assert_intact(target)
 
@@ -176,7 +194,7 @@ class TestCondaFallbackTeardown:
         assert_intact(decoy)
 
     def test_symlink_to_environment_is_kept(self, conda_manager, tmp_path):
-        target = make_env(tmp_path / 'linked_env', marker='conda-meta')
+        target = make_env(tmp_path / 'linked_env', kind='conda')
         (target / 'thesis.txt').write_text('irreplaceable')
         conda_manager.envs_dir.mkdir(parents=True)
         conda_manager.env_path.symlink_to(target, target_is_directory=True)
@@ -185,7 +203,7 @@ class TestCondaFallbackTeardown:
         assert_intact(target)
 
     def test_environment_is_removed(self, conda_manager):
-        env = make_env(conda_manager.env_path, marker='conda-meta')
+        env = make_env(conda_manager.env_path, kind='conda')
         assert conda_manager.teardown().returncode == 0
         assert not env.exists()
 
@@ -200,9 +218,13 @@ class TestCondaFallbackTeardown:
 
 
 STUBS = {
-    # records its calls; `uv venv <path>` creates a minimal virtual environment
+    # records its calls; `uv venv <path> ...` creates a minimal virtual environment, or fails halfway if STUB_UV_FAIL
     'uv': '''echo "uv $*" >> "$STUB_LOG"
-if [ "$1" = venv ]; then mkdir -p "$2/bin" && touch "$2/bin/activate" && echo "home = /usr/bin" > "$2/pyvenv.cfg"; fi''',
+if [ "$1" = venv ]; then
+  mkdir -p "$2/bin"
+  if [ -n "$STUB_UV_FAIL" ]; then exit 1; fi
+  touch "$2/bin/activate" && echo "home = /usr/bin" > "$2/pyvenv.cfg"
+fi''',
     'conda': 'echo "conda $*" >> "$STUB_LOG"',
     'pip': 'echo "pip $*" >> "$STUB_LOG"',
     'pytest': 'echo "pytest $*" >> "$STUB_LOG"',
@@ -238,42 +260,69 @@ def stubbed_env(tmp_path):
             'TEST_ROOT': str(tmp_path.resolve()), 'REAL_PYTHON': sys.executable, 'BS_ENV_BACKEND': 'uv'}
 
 
-def run_test_plugin_sh(env: dict, tmp_path: Path, env_path: Path) -> subprocess.CompletedProcess:
-    plugin_dir = tmp_path / 'library' / 'brainscore_dummy' / 'models' / 'dummy'
-    plugin_dir.mkdir(parents=True, exist_ok=True)
-    (plugin_dir / 'test.py').touch()
-    return subprocess.run(['bash', str(SCRIPTS_DIR / 'test_plugin.sh'), str(plugin_dir), 'models__dummy', 'False',
-                           str(tmp_path / 'library'), 'False'],
-                          env={**env, 'BS_ENV_PATH': str(env_path)}, cwd=tmp_path, capture_output=True, text=True)
-
-
 def stub_calls(env: dict) -> list:
     return Path(env['STUB_LOG']).read_text().splitlines()
 
 
+def created_venv(env: dict) -> bool:
+    return any(call.startswith('uv venv') for call in stub_calls(env))
+
+
 class TestTestPluginScript:
+    def run(self, env: dict, tmp_path: Path, env_path: Path) -> subprocess.CompletedProcess:
+        plugin_dir = tmp_path / 'library' / 'brainscore_dummy' / 'models' / 'dummy'
+        plugin_dir.mkdir(parents=True, exist_ok=True)
+        (plugin_dir / 'test.py').touch()
+        return subprocess.run(['bash', str(SCRIPTS_DIR / 'test_plugin.sh'), str(plugin_dir), 'models__dummy',
+                               'False', str(tmp_path / 'library'), 'False'],
+                              env={**env, 'BS_ENV_PATH': str(env_path)}, cwd=tmp_path, capture_output=True, text=True)
+
     def test_creates_and_removes_its_environment(self, stubbed_env, tmp_path):
         env_path = tmp_path / 'envs' / 'models__dummy'
-        completed_process = run_test_plugin_sh(stubbed_env, tmp_path, env_path)
+        completed_process = self.run(stubbed_env, tmp_path, env_path)
         assert completed_process.returncode == 0, completed_process.stdout + completed_process.stderr
         assert any(call.startswith(f'uv venv {env_path}') for call in stub_calls(stubbed_env))
         assert not env_path.exists()
         assert not any(call.startswith('conda') for call in stub_calls(stubbed_env))
 
-    def test_replaces_existing_environment(self, stubbed_env, tmp_path):
+    def test_uses_empty_directory(self, stubbed_env, tmp_path):
+        env_path = tmp_path / 'envs' / 'models__dummy'
+        env_path.mkdir(parents=True)
+        completed_process = self.run(stubbed_env, tmp_path, env_path)
+        assert completed_process.returncode == 0, completed_process.stdout + completed_process.stderr
+        assert created_venv(stubbed_env)
+        assert not env_path.exists()
+
+    def test_replaces_its_own_stale_environment(self, stubbed_env, tmp_path):
         env_path = make_env(tmp_path / 'envs' / 'models__dummy')
         (env_path / 'stale').touch()
-        completed_process = run_test_plugin_sh(stubbed_env, tmp_path, env_path)
+        completed_process = self.run(stubbed_env, tmp_path, env_path)
         assert completed_process.returncode == 0, completed_process.stdout + completed_process.stderr
+        assert created_venv(stubbed_env)
+        assert not env_path.exists()
+
+    def test_cleans_up_partially_created_environment(self, stubbed_env, tmp_path):
+        env_path = tmp_path / 'envs' / 'models__dummy'
+        completed_process = self.run({**stubbed_env, 'STUB_UV_FAIL': '1'}, tmp_path, env_path)
+        assert completed_process.returncode != 0
         assert not env_path.exists()
 
     def test_refuses_non_environment_directory(self, stubbed_env, tmp_path):
         decoy = make_decoy(tmp_path / 'precious')
-        completed_process = run_test_plugin_sh(stubbed_env, tmp_path, decoy)
+        completed_process = self.run(stubbed_env, tmp_path, decoy)
         assert completed_process.returncode != 0
-        assert 'is not a virtual environment' in completed_process.stdout
+        assert 'neither empty nor an environment created by brainscore' in completed_process.stdout
         assert_intact(decoy)
-        assert not any(call.startswith('uv venv') for call in stub_calls(stubbed_env))
+        assert not created_venv(stubbed_env)
+
+    def test_refuses_in_place_virtual_environment(self, stubbed_env, tmp_path):
+        project = make_env(tmp_path / 'my_project', kind='in-place')
+        completed_process = self.run(stubbed_env, tmp_path, project)
+        assert completed_process.returncode != 0
+        assert 'neither empty nor an environment created by brainscore' in completed_process.stdout
+        assert_intact(project)
+        assert (project / 'pyvenv.cfg').is_file()
+        assert not created_venv(stubbed_env)
 
     def test_refuses_symlink_to_environment(self, stubbed_env, tmp_path):
         target = make_env(tmp_path / 'linked_env')
@@ -281,45 +330,74 @@ class TestTestPluginScript:
         link = tmp_path / 'envs' / 'models__dummy'
         link.parent.mkdir()
         link.symlink_to(target, target_is_directory=True)
-        completed_process = run_test_plugin_sh(stubbed_env, tmp_path, link)
+        completed_process = self.run(stubbed_env, tmp_path, link)
         assert completed_process.returncode != 0
         assert_intact(target)
         assert link.is_symlink()
 
+    def test_refuses_symlink_to_empty_directory(self, stubbed_env, tmp_path):
+        target = tmp_path / 'empty_target'
+        target.mkdir()
+        link = tmp_path / 'envs' / 'models__dummy'
+        link.parent.mkdir()
+        link.symlink_to(target, target_is_directory=True)
+        completed_process = self.run(stubbed_env, tmp_path, link)
+        assert completed_process.returncode != 0
+        assert link.is_symlink() and target.is_dir()
+        assert not created_venv(stubbed_env)
+
     def test_refuses_file(self, stubbed_env, tmp_path):
         decoy_file = tmp_path / 'notes.txt'
         decoy_file.write_text('irreplaceable')
-        completed_process = run_test_plugin_sh(stubbed_env, tmp_path, decoy_file)
+        completed_process = self.run(stubbed_env, tmp_path, decoy_file)
         assert completed_process.returncode != 0
         assert decoy_file.read_text() == 'irreplaceable'
 
     def test_refuses_home_directory(self, stubbed_env, tmp_path):
         home = Path(stubbed_env['HOME'])
         (home / 'thesis.txt').write_text('irreplaceable')
-        completed_process = run_test_plugin_sh(stubbed_env, tmp_path, home)
+        completed_process = self.run(stubbed_env, tmp_path, home)
         assert completed_process.returncode != 0
         assert_intact(home)
 
 
 class TestCondaScoreScript:
-    def run(self, env: dict, tmp_path: Path, envs_dir: Path, env_name: str) -> subprocess.CompletedProcess:
+    ENV_NAME = 'dummy-model_dummy-benchmark'
+
+    def run(self, env: dict, tmp_path: Path) -> subprocess.CompletedProcess:
         library_dir = tmp_path / 'library' / 'brainscore_dummy'
         library_dir.mkdir(parents=True, exist_ok=True)
         (library_dir / 'requirements.txt').touch()
         return subprocess.run(['bash', str(SCRIPTS_DIR / 'conda_score.sh'), str(tmp_path / 'library'),
-                               'brainscore_dummy', 'dummy-model', 'dummy-benchmark', env_name, str(envs_dir)],
+                               'brainscore_dummy', 'dummy-model', 'dummy-benchmark', self.ENV_NAME,
+                               str(tmp_path / 'envs')],
                               env=env, cwd=tmp_path, capture_output=True, text=True)
 
-    def test_creates_environment(self, stubbed_env, tmp_path):
-        completed_process = self.run(stubbed_env, tmp_path, tmp_path / 'envs', 'dummy-model_dummy-benchmark')
+    def test_creates_marked_environment(self, stubbed_env, tmp_path):
+        completed_process = self.run(stubbed_env, tmp_path)
         assert completed_process.returncode == 0, completed_process.stdout + completed_process.stderr
-        assert (tmp_path / 'envs' / 'dummy-model_dummy-benchmark' / 'pyvenv.cfg').is_file()
+        env_path = tmp_path / 'envs' / self.ENV_NAME
+        assert (env_path / 'pyvenv.cfg').is_file() and (env_path / UV_MARKER).is_file()
         assert not any(call.startswith('conda') for call in stub_calls(stubbed_env))
 
+    def test_replaces_its_own_stale_environment(self, stubbed_env, tmp_path):
+        env_path = make_env(tmp_path / 'envs' / self.ENV_NAME)
+        (env_path / 'stale').touch()
+        completed_process = self.run(stubbed_env, tmp_path)
+        assert completed_process.returncode == 0, completed_process.stdout + completed_process.stderr
+        assert not (env_path / 'stale').exists() and (env_path / UV_MARKER).is_file()
+
     def test_refuses_non_environment_directory(self, stubbed_env, tmp_path):
-        decoy = make_decoy(tmp_path / 'envs' / 'dummy-model_dummy-benchmark')
-        completed_process = self.run(stubbed_env, tmp_path, tmp_path / 'envs', 'dummy-model_dummy-benchmark')
+        decoy = make_decoy(tmp_path / 'envs' / self.ENV_NAME)
+        completed_process = self.run(stubbed_env, tmp_path)
         assert completed_process.returncode != 0
-        assert 'is not a virtual environment' in completed_process.stdout
+        assert 'neither empty nor an environment created by brainscore' in completed_process.stdout
         assert_intact(decoy)
-        assert not any(call.startswith('uv venv') for call in stub_calls(stubbed_env))
+        assert not created_venv(stubbed_env)
+
+    def test_refuses_in_place_virtual_environment(self, stubbed_env, tmp_path):
+        project = make_env(tmp_path / 'envs' / self.ENV_NAME, kind='in-place')
+        completed_process = self.run(stubbed_env, tmp_path)
+        assert completed_process.returncode != 0
+        assert_intact(project)
+        assert not created_venv(stubbed_env)
