@@ -85,3 +85,22 @@ class TestRegistryPrefix:
                                 plugin_type='data', identifier='dummy-stimulus_set',
                                 registry_prefix='stimulus_set')
         assert importer.plugin_dirname == 'dummy_stimulus_set'
+
+
+class TestPipInstallCommand:
+    def test_uses_current_interpreter_pip(self, monkeypatch):
+        from brainscore_core.plugin_management import import_plugin as module
+        monkeypatch.setattr(module.importlib.util, 'find_spec', lambda name: object())
+        assert module._pip_install_command().split() == [sys.executable, '-m', 'pip', 'install']
+
+    def test_falls_back_to_uv_without_pip(self, monkeypatch):
+        from brainscore_core.plugin_management import import_plugin as module
+        monkeypatch.setattr(module.importlib.util, 'find_spec', lambda name: None)
+        monkeypatch.setattr(module.shutil, 'which', lambda tool: '/bin/uv' if tool == 'uv' else None)
+        assert module._pip_install_command().split() == ['/bin/uv', 'pip', 'install', '--python', sys.executable]
+
+    def test_neither_available(self, monkeypatch):
+        from brainscore_core.plugin_management import import_plugin as module
+        monkeypatch.setattr(module.importlib.util, 'find_spec', lambda name: None)
+        monkeypatch.setattr(module.shutil, 'which', lambda tool: None)
+        assert module._pip_install_command() is None

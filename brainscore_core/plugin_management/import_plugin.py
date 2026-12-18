@@ -1,9 +1,32 @@
+import importlib.util
 import logging
 import os
+import shlex
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
+
+
+def _pip_install_command():
+    """
+    Command for installing packages into the current interpreter: its own pip if available, otherwise `uv pip`
+    (virtual environments created by uv have no pip). Returns `None` if neither is available.
+    """
+    if importlib.util.find_spec('pip') is not None:
+        return shlex.join([sys.executable, '-m', 'pip', 'install'])
+    uv = shutil.which('uv')
+    if uv is not None:
+        return shlex.join([uv, 'pip', 'install', '--python', sys.executable])
+    return None
+
+
+def _warn_if_failed(completed_process: subprocess.CompletedProcess):
+    if completed_process.returncode != 0:
+        logger.warning(f"`{completed_process.args}` failed with return code {completed_process.returncode}:\n"
+                       f"{completed_process.stderr.decode(errors='replace')}")
 
 
 class ImportPlugin:
@@ -78,21 +101,28 @@ class ImportPlugin:
                 f"or setup file {setup_file}"
             )
         
+        pip_install = _pip_install_command()
+        if pip_install is None and (setup_file.is_file() or requirements_file.is_file()):
+            logger.warning(f"Neither pip nor uv is available; not installing requirements of {self.plugin_dirname}")
+            return
+
         if setup_file.is_file():
-            subprocess.run(
-                f"pip install {self.plugins_dir / self.plugin_dirname}",
+            completed_process = subprocess.run(
+                f"{pip_install} {self.plugins_dir / self.plugin_dirname}",
                 shell=True,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE
             )
+            _warn_if_failed(completed_process)
 
         if requirements_file.is_file():
-            subprocess.run(
-                f"pip install -r {requirements_file}",
+            completed_process = subprocess.run(
+                f"{pip_install} -r {requirements_file}",
                 shell=True,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE
             )
+            _warn_if_failed(completed_process)
 
 
 def installation_preference():

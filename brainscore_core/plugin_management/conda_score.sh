@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Script to run model scoring in an isolated conda environment
+# Script to run model scoring in an isolated conda or uv environment
 # Usage: conda_score.sh <library_path> <library_name> <model_id> <benchmark_id> <env_name> <envs_dir>
 
 # Input parameters
@@ -29,29 +29,45 @@ get_plugin_dir() {
 MODEL_PLUGIN_DIR=$(get_plugin_dir "models" "$MODEL_ID")
 BENCHMARK_PLUGIN_DIR=$(get_plugin_dir "benchmarks" "$BENCHMARK_ID")
 
-# Remove existing environment if it exists
-if [ -d "$ENVS_DIR/$ENV_NAME" ]; then
-    echo "Removing existing environment: $ENV_NAME"
-    conda env remove -n "$ENV_NAME" -y
+# The environment backend (conda or uv) is set by EnvironmentManager.
+ENV_BACKEND=${BS_ENV_BACKEND:-conda}
+if [ "$ENV_BACKEND" = "uv" ]; then
+    ENV_PATH="$ENVS_DIR/$ENV_NAME"
+    echo "Creating new uv environment: $ENV_PATH"
+    rm -rf "$ENV_PATH"
+    uv venv "$ENV_PATH" --seed --python "$PYTHON_VERSION" || {  # --seed installs pip
+        echo "Error: Failed to create uv environment"
+        exit 1
+    }
+    source "$ENV_PATH/bin/activate" || {
+        echo "Error: Failed to activate uv environment"
+        exit 1
+    }
+else
+    # Remove existing environment if it exists
+    if [ -d "$ENVS_DIR/$ENV_NAME" ]; then
+        echo "Removing existing environment: $ENV_NAME"
+        conda env remove -n "$ENV_NAME" -y
+    fi
+
+    # Create new conda environment
+    echo "Creating new conda environment: $ENV_NAME"
+    eval "$(conda shell.bash hook)"
+    conda create -n "$ENV_NAME" python="$PYTHON_VERSION" -y || {
+        echo "Error: Failed to create conda environment"
+        exit 1
+    }
+
+    # Activate environment and install pip
+    conda activate "$ENV_NAME" || {
+        echo "Error: Failed to activate conda environment"
+        exit 1
+    }
+    conda install pip -y || {
+        echo "Error: Failed to install pip"
+        exit 1
+    }
 fi
-
-# Create new conda environment
-echo "Creating new conda environment: $ENV_NAME"
-eval "$(conda shell.bash hook)"
-conda create -n "$ENV_NAME" python="$PYTHON_VERSION" -y || {
-    echo "Error: Failed to create conda environment"
-    exit 1
-}
-
-# Activate environment and install pip
-conda activate "$ENV_NAME" || {
-    echo "Error: Failed to activate conda environment"
-    exit 1
-}
-conda install pip -y || {
-    echo "Error: Failed to install pip"
-    exit 1
-}
 
 # Change to the library directory
 cd "$LIBRARY_PATH/$LIBRARY_NAME" || {
