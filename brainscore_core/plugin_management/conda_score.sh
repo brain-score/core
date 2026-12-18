@@ -29,12 +29,24 @@ get_plugin_dir() {
 MODEL_PLUGIN_DIR=$(get_plugin_dir "models" "$MODEL_ID")
 BENCHMARK_PLUGIN_DIR=$(get_plugin_dir "benchmarks" "$BENCHMARK_ID")
 
+# Only ever delete a directory that is a virtual environment (contains pyvenv.cfg, and is not a symlink),
+# so that a misconfigured path cannot remove anything else.
+remove_venv() {
+    if [ -d "$1" ] && [ ! -L "$1" ] && [ -f "$1/pyvenv.cfg" ]; then
+        rm -rf "$1"
+    fi
+}
+
 # The environment backend (conda or uv) is set by EnvironmentManager.
 ENV_BACKEND=${BS_ENV_BACKEND:-conda}
 if [ "$ENV_BACKEND" = "uv" ]; then
     ENV_PATH="$ENVS_DIR/$ENV_NAME"
     echo "Creating new uv environment: $ENV_PATH"
-    rm -rf "$ENV_PATH"
+    remove_venv "$ENV_PATH"
+    if [ -e "$ENV_PATH" ] || [ -L "$ENV_PATH" ]; then
+        echo "Error: $ENV_PATH exists and is not a virtual environment; not overwriting it"
+        exit 1
+    fi
     uv venv "$ENV_PATH" --seed --python "$PYTHON_VERSION" || {  # --seed installs pip
         echo "Error: Failed to create uv environment"
         exit 1

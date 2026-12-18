@@ -10,6 +10,21 @@ BACKEND_ENV_VAR = 'BS_ENV_BACKEND'
 ENVS_DIR_ENV_VAR = 'BS_ENVS_DIR'
 ENV_PATH_ENV_VAR = 'BS_ENV_PATH'
 BACKENDS = ('conda', 'uv')
+# files marking a directory as an environment; only directories carrying the marker are ever deleted
+ENV_MARKERS = {'uv': 'pyvenv.cfg', 'conda': 'conda-meta'}
+
+
+def validate_env_name(env_name: str) -> str:
+    """
+    Ensure the environment name is a single path component, so that the environment path cannot point outside of
+    the environments directory (environment directories get deleted on teardown).
+    Model and benchmark identifiers (which can be part of the name) are otherwise unrestricted, e.g. `=` and `:` occur.
+    """
+    if not isinstance(env_name, str) or env_name in ('', '.', '..') or any(
+            separator in env_name for separator in ('/', '\\', '\0')):
+        raise ValueError(f"Invalid environment name {env_name!r}: "
+                         "must be non-empty, not '.' or '..', and must not contain path separators")
+    return env_name
 
 
 def env_backend() -> str:
@@ -54,13 +69,21 @@ class EnvironmentManager:
         if self._envs_dir is None:
             if self.backend == 'conda':
                 self._envs_dir = Path(self.get_conda_base()) / 'envs'
-            else:
-                self._envs_dir = Path(os.getenv(ENVS_DIR_ENV_VAR, Path(tempfile.gettempdir()) / 'brainscore_envs'))
+            else:  # an empty BS_ENVS_DIR counts as unset (it would otherwise mean the working directory)
+                envs_dir = os.getenv(ENVS_DIR_ENV_VAR) or Path(tempfile.gettempdir()) / 'brainscore_envs'
+                self._envs_dir = Path(envs_dir).expanduser().absolute()
         return self._envs_dir
 
     @property
     def env_path(self) -> Path:
-        return self.envs_dir / self.env_name
+        env_path = self.envs_dir / validate_env_name(self.env_name)
+        if env_path.parent != self.envs_dir:
+            raise ValueError(f"environment path {env_path} is outside of {self.envs_dir}")
+        return env_path
+
+    def _is_environment(self, path: Path) -> bool:
+        """whether `path` is an environment of the current backend (and not e.g. a symlink to one)"""
+        return path.is_dir() and not path.is_symlink() and (path / ENV_MARKERS[self.backend]).exists()
 
     def get_conda_base(self) -> str:
         """ return location of conda directory """
@@ -88,15 +111,24 @@ class EnvironmentManager:
         delete environment after use
         for conda, shutil removal if deletion fails (not uncommon if build was interrupted)
         """
+        env_path = self.env_path  # validates the environment name before anything is deleted
         if self.backend == 'uv':
-            shutil.rmtree(self.env_path, ignore_errors=True)
+            if not env_path.exists() and not env_path.is_symlink():
+                return subprocess.CompletedProcess(args=[], returncode=0)
+            if not self._is_environment(env_path):
+                warnings.warn(f"Not removing {env_path}: it is not a virtual environment")
+                return subprocess.CompletedProcess(args=[], returncode=1)
+            shutil.rmtree(env_path, ignore_errors=True)
             return subprocess.CompletedProcess(args=[], returncode=0)
 
         completed_process = subprocess.run(f"output=`conda env remove -n {self.env_name} --yes 2>&1` || echo $output",
                                            shell=True, timeout=5 * 60)
         if completed_process.returncode != 0:  # directly remove env dir if conda fails
+            if env_path.exists() and not self._is_environment(env_path):
+                warnings.warn(f"Not removing {env_path}: it is not a conda environment")
+                return completed_process
             try:
-                shutil.rmtree(self.env_path)
+                shutil.rmtree(env_path)
                 completed_process.returncode = 0
             except Exception:
                 warnings.warn(f"conda env {self.env_name} removal failed and must be manually deleted.")

@@ -31,6 +31,14 @@ if [ "$ENV_BACKEND" = "conda" ]; then
   eval "$(command conda 'shell.bash' 'hook' 2>/dev/null)"
 fi
 
+# Only ever delete a directory that is a virtual environment (contains pyvenv.cfg, and is not a symlink),
+# so that a misconfigured path cannot remove anything else.
+remove_venv() {
+  if [ -d "$1" ] && [ ! -L "$1" ] && [ -f "$1/pyvenv.cfg" ]; then
+    rm -rf "$1"
+  fi
+}
+
 # Drop the per-plugin conda env + pip/conda caches on any exit path so CI hosts
 # don't fill up after many plugin runs. Set BRAINSCORE_KEEP_PLUGIN_ENV=1 to skip
 # (useful when debugging a failed plugin locally).
@@ -43,7 +51,7 @@ cleanup() {
     echo "=== cleanup: removing $PLUGIN_NAME env + caches ==="
     if [ "$ENV_BACKEND" = "uv" ]; then
         deactivate 2>/dev/null || true
-        rm -rf "$ENV_PATH" 2>/dev/null || true
+        remove_venv "$ENV_PATH"
         pip cache purge 2>/dev/null || true
     else
         conda deactivate 2>/dev/null || true
@@ -57,7 +65,11 @@ cleanup() {
 trap cleanup EXIT
 
 if [ "$ENV_BACKEND" = "uv" ]; then
-  rm -rf "$ENV_PATH"
+  remove_venv "$ENV_PATH"
+  if [ -e "$ENV_PATH" ] || [ -L "$ENV_PATH" ]; then
+    echo "Error: $ENV_PATH exists and is not a virtual environment; not overwriting it"
+    exit 3
+  fi
   uv venv "$ENV_PATH" --seed --python "$PYTHON_VERSION" || exit 3  # --seed installs pip
   source "$ENV_PATH/bin/activate" || exit 3
 else
