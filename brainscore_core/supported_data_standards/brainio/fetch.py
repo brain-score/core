@@ -34,11 +34,11 @@ import logging
 import os
 import zipfile
 from pathlib import Path
+from urllib.parse import urlparse
 
 import boto3
 from botocore import UNSIGNED
 from botocore.config import Config
-from six.moves.urllib.parse import urlparse
 from tqdm import tqdm
 
 from . import assemblies
