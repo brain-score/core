@@ -23,8 +23,36 @@ cd "$LIBRARY_PATH" || exit 2
 echo "$PLUGIN_NAME ($PLUGIN_PATH)"
 
 ### DEPENDENCIES
-echo "Setting up conda environment..."
-eval "$(command conda 'shell.bash' 'hook' 2>/dev/null)"
+# The environment backend (conda or uv) and, for uv, the environment path are set by EnvironmentManager.
+ENV_BACKEND=${BS_ENV_BACKEND:-conda}
+ENV_PATH=${BS_ENV_PATH:-${BS_ENVS_DIR:-${TMPDIR:-/tmp}/brainscore_envs}/$PLUGIN_NAME}
+echo "Setting up $ENV_BACKEND environment..."
+if [ "$ENV_BACKEND" = "conda" ]; then
+  eval "$(command conda 'shell.bash' 'hook' 2>/dev/null)"
+fi
+
+# Environments created here carry a marker file, and only marked environments are ever deleted, so that a
+# misconfigured path (e.g. a project with an in-place virtual environment) cannot remove anything else.
+ENV_MARKER=.brainscore_env
+remove_venv() {
+  if [ -d "$1" ] && [ ! -L "$1" ] && [ -f "$1/$ENV_MARKER" ]; then
+    rm -rf "$1"
+  fi
+}
+# Create a uv environment at $1, which must either not exist, be an empty directory, or be a marked environment.
+create_venv() {
+  remove_venv "$1"
+  if [ -d "$1" ] && [ ! -L "$1" ] && [ -z "$(ls -A "$1")" ]; then
+    rmdir "$1"
+  fi
+  if [ -e "$1" ] || [ -L "$1" ]; then
+    echo "Error: $1 exists and is neither empty nor an environment created by brainscore; not using it"
+    return 1
+  fi
+  # write the marker before creating the environment, so that a partially created environment is cleaned up too
+  mkdir -p "$1" && echo "Environment created by brainscore_core; deleted on teardown." > "$1/$ENV_MARKER" &&
+    uv venv "$1" --allow-existing --seed --python "$PYTHON_VERSION"  # --seed installs pip
+}
 
 # Drop the per-plugin conda env + pip/conda caches on any exit path so CI hosts
 # don't fill up after many plugin runs. Set BRAINSCORE_KEEP_PLUGIN_ENV=1 to skip
@@ -36,23 +64,38 @@ cleanup() {
         exit $rc
     fi
     echo "=== cleanup: removing $PLUGIN_NAME env + caches ==="
-    conda deactivate 2>/dev/null || true
-    conda env remove -n "$PLUGIN_NAME" -y 2>/dev/null || true
-    pip cache purge 2>/dev/null || true
-    conda clean -y --packages --tarballs --index-cache 2>/dev/null || true
+    if [ "$ENV_BACKEND" = "uv" ]; then
+        deactivate 2>/dev/null || true
+        remove_venv "$ENV_PATH"
+        pip cache purge 2>/dev/null || true
+    else
+        conda deactivate 2>/dev/null || true
+        conda env remove -n "$PLUGIN_NAME" -y 2>/dev/null || true
+        pip cache purge 2>/dev/null || true
+        conda clean -y --packages --tarballs --index-cache 2>/dev/null || true
+    fi
     rm -rf /tmp/pip-* 2>/dev/null || true
     exit $rc
 }
 trap cleanup EXIT
 
-conda create -n $PLUGIN_NAME python=$PYTHON_VERSION -y || exit 3
-conda activate $PLUGIN_NAME || exit 3
-conda install pip || exit 3
+if [ "$ENV_BACKEND" = "uv" ]; then
+  create_venv "$ENV_PATH" || exit 3
+  source "$ENV_PATH/bin/activate" || exit 3
+else
+  conda create -n $PLUGIN_NAME python=$PYTHON_VERSION -y || exit 3
+  conda activate $PLUGIN_NAME || exit 3
+  conda install pip || exit 3
+fi
 pip install --upgrade pip setuptools || exit 3
 
 python -m pip install -e ".[test]" --default-timeout=600 --retries=5 || exit 3  # install library requirements
 
 if [ -f "$CONDA_ENV_PATH" ]; then
+  if [ "$ENV_BACKEND" = "uv" ]; then
+    echo "$CONDA_ENV_PATH requires the conda backend (BS_ENV_BACKEND=conda)"
+    exit 3
+  fi
   conda env update --file $CONDA_ENV_PATH || exit 3
 fi
 if [ -f "$PLUGIN_SETUP_PATH" ]; then
