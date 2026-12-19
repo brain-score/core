@@ -12,30 +12,34 @@ readme = "README.md"
 requires-python = ">=3.11"
 
 dependencies = [
+    # Lower bounds are the oldest versions that install and pass the tests on Python 3.11, the oldest supported
+    # version (checked with `uv pip install --resolution lowest-direct`).
     "PyYAML>=6.0.3,<7", # metadata contract
-    "tqdm",
-    "numpy>=1.21,<2.0",
+    "tqdm>=3.4", # older versions cannot be used as a context manager
+    "numpy>=1.23.2", # oldest with Python 3.11 wheels
     "boto3>=1.26", # AWS S3 client for brainio lite; the floor stops resolvers backtracking to boto3 0.x, whose botocore 0.x fails to import on Python 3.10+
-    "netCDF4", # NetCDF file format for brainio lite
-    "xarray<2022.6",  # groupby bug was introduced in index refactor: https://github.com/pydata/xarray/issues/6836
-    "pandas<3", # DataFrames for brainio lite; xarray<2022.6 cannot write pandas 3 string columns
-    "Pillow", # Image processing for brainio lite
-    "psycopg2-binary", # postgres driver
+    "netCDF4>=1.6.1", # NetCDF file format for brainio lite; oldest with Python 3.11 wheels
+    # 2023.6 fixes groupby on multi-index levels (https://github.com/pydata/xarray/issues/6836);
+    # 2024.7 adds numpy 2 support in the netCDF4 backend
+    "xarray>=2024.7",
+    "pandas>=2", # DataFrames for brainio lite; required by xarray>=2024.7, and keeps resolvers from trying ancient sdists
+    "Pillow>=9.2", # Image processing for brainio lite; oldest with Python 3.11 wheels
+    "psycopg2-binary>=2.9.5", # postgres driver; oldest with Python 3.11 wheels
     # submission
     "fire",
-    "peewee",
-    "pybtex",
-    "requests",
+    "peewee>=3.8", # older versions do not build on Python 3.11
+    "pybtex>=0.25", # older versions need pkg_resources or collections.Mapping (removed in Python 3.10)
+    "requests>=2.22", # older versions vendor a urllib3 that fails on Python 3.10+, or pin urllib3<1.25, which conflicts with boto3
 ]
 
 [project.optional-dependencies]
 test = [
-    "imageio",
+    "imageio>=2.19.5", # older versions hit a RecursionError reading PNG files
     "moto>=5",  # mock_aws
-    "pytest",
-    "pytest-check",
-    "pytest-mock",
-    "requests-mock"]
+    "pytest>=7", # baseline for the plugin floors below
+    "pytest-check>=0.3", # module-level check.equal
+    "pytest-mock>=0.5", # mocker.MagicMock
+    "requests-mock>=1.5"] # requests_mock fixture
 
 [build-system]
 requires = [
