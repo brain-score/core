@@ -368,8 +368,9 @@ def model_config(model):
     if model is None:
         return None
     modules = list(model.named_modules()) if hasattr(model, 'named_modules') else []
-    tensors = (list(model.parameters()) + list(getattr(model, 'buffers', lambda: [])())
-               if hasattr(model, 'parameters') else [])
+    named = sorted({**dict(model.named_parameters()), **dict(getattr(model, 'named_buffers', lambda: [])())}.items(),
+                   key=lambda item: item[0]) if hasattr(model, 'named_parameters') else []     # each with its name
+    tensors = [tensor for _, tensor in named]
     torch = sys.modules.get('torch')
     paths = {id(module): name for name, module in modules}
     owners = ({id(tensor): name for name, tensor in [*model.named_parameters(), *model.named_buffers()]}
@@ -381,8 +382,8 @@ def model_config(model):
                           if inspect.getattr_static(model, 'cache_config', None) is not None else None),
         'structure': [(name, _name(module), module.extra_repr() if hasattr(module, 'extra_repr') else None)
                       for name, module in modules],
-        'tensor_layout': [(tuple(tensor.shape), str(tensor.dtype), str(tensor.device)) for tensor in tensors],
-        'tensor_contents': tensors,
+        'tensor_layout': [(name, tuple(tensor.shape), str(tensor.dtype), str(tensor.device)) for name, tensor in named],
+        'tensor_contents': named,
         'dtypes': sorted({str(tensor.dtype) for tensor in tensors}),
         'devices': sorted({str(tensor.device) for tensor in tensors}),
         'torch_version': getattr(torch, '__version__', None),

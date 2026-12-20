@@ -831,3 +831,30 @@ def test_a_wrapper_from_another_local_file_is_in_the_key(tmp_path):
         ''')
     assert keys['two'][0] == '2.0' and keys['three'][0] == '3.0'
     assert 'None' not in keys['two'] + keys['three'] and keys['two'][1] != keys['three'][1]
+
+
+def _buffer_model(names, values=(2., 3.)):
+    import torch
+
+    class Scale(torch.nn.Module):
+        def forward(self, x):
+            return x * self.a
+    model = Scale()
+    for name, value in zip(names, values):
+        model.register_buffer(name, torch.tensor(value))
+    return model
+
+
+def test_each_tensor_is_keyed_with_its_name():
+    """Equal values under exchanged names run other code paths; registration order alone keeps the key."""
+    import torch
+    from brainscore_core.extraction_cache import extraction_fingerprint, model_config
+    keys, outputs = [], []
+    for names in ('ab', 'ba'):
+        model = _buffer_model(names)
+        outputs.append(float(model(torch.tensor(1.))))
+        keys.append(extraction_fingerprint(model_config(model)))
+    assert outputs == [2., 3.] and None not in keys and keys[0] != keys[1]
+    first, second = _buffer_model('ab'), _buffer_model('ba', (3., 2.))
+    assert float(second(torch.tensor(1.))) == 2.
+    assert extraction_fingerprint(model_config(first)) == extraction_fingerprint(model_config(second))
