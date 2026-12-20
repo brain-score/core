@@ -7,20 +7,25 @@ name-only key. File contents are checked at each lookup. Tensor hashes can be
 reused within a scoring scope while tracked tensor state remains unchanged.
 """
 
+import ast
 import dataclasses
+import dis
 import functools
 import hashlib
 import inspect
 import json
 import logging
 import os
+import struct
 import sys
 import threading
+import time
 import types
 import weakref
 from collections.abc import Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
+from importlib import metadata
 from pathlib import Path
 
 import numpy as np
@@ -35,6 +40,13 @@ __all__ = [
 logger = logging.getLogger('brainscore_core.extraction_cache')
 _weight_hashes = ContextVar('brainscore_weight_hashes', default=None)
 _HASH_CHUNK_BYTES = 4 * 1024 * 1024
+_BRAINSCORE_PACKAGES = frozenset({'brainscore_core', 'brainscore_vision', 'brainscore_language', 'brainscore'})
+_file_digests = {}
+# Libraries whose release can move the values of preprocessing or reduction: (name, distribution).
+_NUMERIC_LIBRARIES = (('numpy', 'numpy'), ('pillow', 'pillow'), ('torchvision', 'torchvision'),
+                      ('scikit-learn', 'scikit-learn'), ('opencv', 'opencv-python'),
+                      ('opencv', 'opencv-python-headless'), ('opencv', 'opencv-contrib-python'),
+                      ('opencv', 'opencv-contrib-python-headless'))
 
 
 @contextmanager
@@ -234,6 +246,8 @@ def _canonical(value, active):
         return {'module': value.__name__, 'version': getattr(value, '__version__', None)}
     if isinstance(value, type):
         return {'class': _name(value)}
+    if isinstance(value, UncacheableConfiguration):     # a refusal found while the configuration was built
+        raise value
     if id(value) in active:
         raise UncacheableConfiguration(f'cyclic state in {_name(value)}; define cache_config()')
     active = active | {id(value)}
@@ -267,11 +281,19 @@ def _canonical(value, active):
     if inspect.ismethod(value):
         return {'method': convert(value.__func__), 'owner': convert(value.__self__)}
     if inspect.isfunction(value):
-        closure = inspect.getclosurevars(value)
-        return {'function': value.__qualname__, 'code': convert(value.__code__),
+        try:
+            closure, code = inspect.getclosurevars(value), value.__code__
+        except ValueError as error:     # an empty closure cell: the refusal (FAIL SAFE c)
+            raise UncacheableConfiguration(f'{value.__qualname__}: {error}') from error
+        if (code.co_consts[:1] == (value.__doc__,) and isinstance(value.__doc__, str) and not any(
+                op.opcode in dis.hasconst and op.arg == 0 for op in dis.get_instructions(code))):
+            code = code.replace(co_consts=(None,) + code.co_consts[1:])     # a docstring that no code reads
+        return {'function': value.__qualname__, 'code': convert(code),
                 'defaults': convert(value.__defaults__), 'kwdefaults': convert(value.__kwdefaults__),
                 'closure': convert(closure.nonlocals), 'globals': convert(closure.globals)}
     if inspect.isbuiltin(value):
+        if not (value.__self__ is None or issubclass(type(value.__self__), (types.ModuleType, type))):
+            raise UncacheableConfiguration(f'{value.__qualname__} is bound to an object that the key cannot hold')
         return {'builtin': f'{value.__module__}.{value.__qualname__}'}
     if inspect.getattr_static(value, 'cache_config', None) is not None:
         return {'class': _name(value), 'config': convert(value.cache_config())}
@@ -329,11 +351,16 @@ def extraction_fingerprint(configuration, *, cache_identifier=None, part=None):
         canonical = _canonical(configuration, set())
         value = next(item for key, item in canonical['mapping'] if key == part)
         return _digest(canonical), _digest(value)
-    except UncacheableConfiguration as error:
+    except Exception as error:      # FAIL SAFE (c): any error while the key is read is the refusal
         logger.warning('Activation cache bypassed: %s', error)
         return None if part is None else (None, None)
 
 
+# FAIL SAFE, the rule of the code part of the key (model_config to implementation_config): (a) read a member,
+# a slot or a loaded module by its type, without attribute hooks (type(), class and module __dict__, slot
+# descriptors), never by getattr on an arbitrary value; (b) never return a key with less code than the normal
+# path (a file or folder digest is never dropped); (c) a member, storage form or callable that the code cannot
+# classify gives the refusal (UncacheableConfiguration, raised inside the catch: one warning, no store).
 def model_config(model):
     """Model metadata and state, including installed perturbation hooks.
 
@@ -343,9 +370,11 @@ def model_config(model):
     if model is None:
         return None
     modules = list(model.named_modules()) if hasattr(model, 'named_modules') else []
-    tensors = (list(model.parameters()) + list(getattr(model, 'buffers', lambda: [])())
-               if hasattr(model, 'parameters') else [])
+    named = {kind: list(getattr(model, f'named_{kind}')(remove_duplicate=False)) if hasattr(model, f'named_{kind}')
+             else [] for kind in ('parameters', 'buffers')}      # each registered path, in registration order
+    tensors = [tensor for items in named.values() for _, tensor in items]
     torch = sys.modules.get('torch')
+    paths = {id(module): name for name, module in modules}
     return {
         'class': _name(model),
         'config': getattr(model, 'config', None),
@@ -353,8 +382,9 @@ def model_config(model):
                           if inspect.getattr_static(model, 'cache_config', None) is not None else None),
         'structure': [(name, _name(module), module.extra_repr() if hasattr(module, 'extra_repr') else None)
                       for name, module in modules],
-        'tensor_layout': [(tuple(tensor.shape), str(tensor.dtype), str(tensor.device)) for tensor in tensors],
-        'tensor_contents': tensors,
+        'tensor_layout': {kind: [(name, tuple(tensor.shape), str(tensor.dtype), str(tensor.device))
+                                 for name, tensor in items] for kind, items in named.items()},
+        'tensor_contents': named,
         'dtypes': sorted({str(tensor.dtype) for tensor in tensors}),
         'devices': sorted({str(tensor.device) for tensor in tensors}),
         'torch_version': getattr(torch, '__version__', None),
@@ -364,7 +394,54 @@ def model_config(model):
                   for name, module in modules
                   for kind in ('_forward_pre_hooks', '_forward_hooks')
                   if getattr(module, kind, {})],
+        'numeric_libraries': _numeric_libraries(),
+        'module_code': [(_name(cls), _class_code(cls)) for cls in dict.fromkeys(
+            base for _, module in modules for base in type(module).__mro__ if base is not object)],
+        'module_functions': [(name, attribute, *_module_function(value, paths)) for name, module in modules
+                             for attribute, value in _instance_values(module).items() if callable(value)],
     }
+
+
+def _instance_values(module):
+    """The values in the ``__dict__`` and in the slots of a model module, read without its attribute hooks."""
+    values = {}
+    with suppress(AttributeError):      # a module with slots only
+        values.update(object.__getattribute__(module, '__dict__'))
+    for base in type(module).__mro__:       # each slot descriptor (a private name is stored mangled)
+        for slot, descriptor in vars(base).items():
+            if type(descriptor) is types.MemberDescriptorType:
+                with suppress(AttributeError):      # an empty slot
+                    values[f'{_name(base)}.{slot}'] = descriptor.__get__(module)
+    return values
+
+
+def _module_function(value, modules):
+    """(receiver, function) of a callable on a model module: a method bound to a module of the model by that module's
+    path and its function; a function that holds a module of the model (state not in the key): the refusal. A
+    builtin bound to an object, also in a partial, is refused by ``_canonical``."""
+    inner = value
+    while type(inner) is functools.partial:
+        inner = inner.func
+    owner = inner.__self__ if type(inner) is types.MethodType else inner
+    if issubclass(type(owner), type):       # a class, or a method bound to one (also in a partial): by its code
+        return {'class': _name(owner), 'code': _class_code(owner)}, value
+    receiver = modules.get(id(value.__self__)) if type(value) is types.MethodType else None
+    function = value if receiver is None else value.__func__
+    if type(function) is not types.FunctionType:    # a class, builtin, partial or method by its rule; else refused
+        known = (issubclass(type(function), type)
+                 or type(function) in (*_BUILTIN_CODE, functools.partial, types.MethodType))
+        return receiver, function if known else UncacheableConfiguration(
+            f'a callable of type {_name(type(function))} on a model module')
+    try:
+        held = ([cell.cell_contents for cell in function.__closure__ or ()] + list(function.__defaults__ or ())
+                + list((function.__kwdefaults__ or {}).values()))
+        if not any(id(item) in modules or item is function
+                   or (type(item) is types.MethodType and id(item.__self__) in modules) for item in held):
+            return receiver, function
+        reason = 'holds the model; store a function that takes the module as an argument'
+    except Exception as error:      # an empty closure cell, or another error: refused inside the catch
+        reason = f'cannot be read: {error!r}'
+    return receiver, UncacheableConfiguration(f'{function.__qualname__} on a model module {reason}')
 
 
 def wrapper_config(wrapper, fields):
@@ -375,19 +452,174 @@ def wrapper_config(wrapper, fields):
             'model': model_config(wrapper._model)}
 
 
+def _syntax_digest(source):
+    """sha256 of the syntax tree in file order, without comments, docstrings, format and line numbers."""
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        body = getattr(node, 'body', None)
+        if (isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and body
+                and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant)
+                and isinstance(body[0].value.value, str)):
+            node.body = body[1:]
+    return hashlib.sha256(ast.dump(tree).encode('utf-8')).hexdigest()
+
+
+def _linux_start(stat, uptime, now, ticks_per_second):
+    """The start time from the texts of /proc/self/stat (field 22: clock ticks after boot; the name in field 2
+    can hold spaces and parentheses) and /proc/uptime, 0.1 s early (the uptime has two decimals)."""
+    return now - float(uptime.split()[0]) + int(stat.rsplit(')', 1)[1].split()[19]) / ticks_per_second - 0.1
+
+
+def _process_start():
+    """The start time of this process, or None. Linux reads /proc, macOS asks sysctl: once, under 1 ms."""
+    try:
+        if sys.platform.startswith('linux'):
+            with open('/proc/self/stat') as stat, open('/proc/uptime') as uptime:
+                return _linux_start(stat.read(), uptime.read(), time.time(), os.sysconf('SC_CLK_TCK'))
+        if sys.platform == 'darwin':
+            import ctypes
+            mib, size = (ctypes.c_int * 4)(1, 14, 1, os.getpid()), ctypes.c_size_t(1024)    # KERN_PROC_PID
+            buffer = ctypes.create_string_buffer(size.value)
+            if ctypes.CDLL(None).sysctl(mib, 4, buffer, ctypes.byref(size), None, ctypes.c_size_t(0)) == 0:
+                seconds, microseconds = struct.unpack_from('qi', buffer)     # kinfo_proc starts with p_starttime
+                return seconds + microseconds / 1e6
+    except Exception:       # no start time: no file digest (FAIL SAFE b)
+        return None
+
+
+_START = _process_start()
+
+
+def _file_digest(path):
+    """The syntax digest of a file not modified after the process started (FAIL SAFE b; no start time: none)."""
+    if _START is None or os.stat(path).st_mtime > _START:
+        raise OSError(f'{path} may differ from the code that the process loaded')
+    if path not in _file_digests:
+        with open(path, 'rb') as handle:
+            _file_digests[path] = _syntax_digest(handle.read())
+    return _file_digests[path]
+
+
+_BUILTIN_CODE = (types.BuiltinFunctionType, types.WrapperDescriptorType, types.MethodDescriptorType,
+                 types.MethodWrapperType, types.ClassMethodDescriptorType, types.GetSetDescriptorType,
+                 types.MemberDescriptorType)
+
+
+def _namespace(module):
+    return object.__getattribute__(module, '__dict__') if issubclass(type(module), types.ModuleType) else {}
+
+
+def _code_files(cls):
+    """(name, path) of the files that hold a class: each ``.py`` file of its plugin folder
+    (``<package>.models.<name>``) except ``test.py``, else its own file; none for a class with no file."""
+    try:
+        path = inspect.getsourcefile(cls)
+    except TypeError:       # the module of the class has no file (a notebook, exec): its members
+        return []
+    inspect.getsource(cls)          # raises if the file does not define the class: the refusal
+    path = Path(path)
+    parts = cls.__module__.split('.')
+    plugin = sys.modules.get('.'.join(parts[:3])) if len(parts) > 2 and parts[1] == 'models' else None
+    folders = list(_namespace(plugin).get('__path__', ()))
+    if folders:
+        root = Path(folders[0])
+        return sorted((file.relative_to(root).as_posix(), file) for file in root.rglob('*.py')
+                      if file.name != 'test.py')
+    return [(path.name, path)]
+
+
+def _member_functions(value):
+    """The functions of a class member by its type: None for data, [] for builtin code, else the refusal."""
+    kind = type(value)
+    if kind is types.FunctionType:
+        return [value]
+    if kind in (staticmethod, classmethod, functools.partial, functools.partialmethod, functools.cached_property):
+        return _member_functions(value.__func__ if kind in (staticmethod, classmethod) else value.func)
+    if kind is property:
+        return [function for part in (value.fget, value.fset, value.fdel) if part is not None
+                for function in _member_functions(part)]
+    if kind in _BUILTIN_CODE:
+        return []
+    if issubclass(kind, type) or not any('__get__' in vars(base) or '__call__' in vars(base) for base in kind.__mro__):
+        return None
+    raise UncacheableConfiguration(f'cannot tell the code of a class member of type {_name(kind)}')
+
+
+def _held(function, held):
+    """Whether ``held`` files hold the code of a function and of each wrapper on its ``__wrapped__`` chain (each
+    wrapper before what it wraps); a wrapper of a library decorator by the functions it wraps."""
+    result = True
+    for _ in range(64):     # a longer chain, or a cycle, of __wrapped__ ends in the refusal below
+        if type(function) is not types.FunctionType:
+            break
+        if os.path.realpath(function.__code__.co_filename) not in held:
+            cells = [cell.cell_contents for cell in function.__closure__ or ()]
+            wrapped = [item for item in cells if type(item) is types.FunctionType]
+            package = (function.__module__ or '').split('.')[0]
+            result = result and package not in _BRAINSCORE_PACKAGES and _library_version(package) is not None and bool(
+                wrapped) and all(_held(item, held) for item in wrapped)     # False: the key holds it by its code
+        if '__wrapped__' not in function.__dict__:
+            return result
+        function = function.__dict__['__wrapped__']
+    raise UncacheableConfiguration(f'cannot tell the code that a {_name(type(function))} wraps')
+
+
+@functools.lru_cache(maxsize=None)
+def _library_version(package):
+    """``__version__`` of ``package``, else that of the distribution that holds its file, else None (source rule)."""
+    namespace = _namespace(sys.modules.get(package))
+    if type(namespace.get('__version__')) is str:
+        return namespace['__version__']
+    try:
+        distribution = metadata.distribution(package)
+        path = Path(namespace['__file__']).resolve().relative_to(Path(distribution.locate_file('')).resolve())
+        return distribution.version if path.as_posix() in {str(file) for file in distribution.files or ()} else None
+    except Exception:       # no such distribution, no file, or a file outside it: the stronger source rule
+        return None
+
+
+def _class_code(cls):
+    """The ``_VERSION`` in the class body (never inherited); a library class: its package and version; else the
+    syntax of its files and the members they do not hold (with no file: each member and data value). A file
+    modified after the process started, or a member it cannot classify: the refusal."""
+    try:
+        if '_VERSION' in vars(cls):
+            return {'version': vars(cls)['_VERSION']}
+        package = cls.__module__.split('.')[0]
+        if package not in _BRAINSCORE_PACKAGES and _library_version(package) is not None:
+            return {'package': package, 'version': _library_version(package)}
+        files = _code_files(cls)
+        held, members = {os.path.realpath(file) for _, file in files}, {}
+        for name, value in vars(cls).items():
+            functions = _member_functions(value)
+            if ((functions is None or type(value) is functools.partial) and not files
+                    and not (name.startswith('__') and name.endswith('__'))):
+                members[name] = value
+            elif functions and not all(_held(function, held) for function in functions):
+                members[name] = functions
+        return {'syntax': [(name, _file_digest(file)) for name, file in files],
+                'python': '%d.%d' % sys.version_info[:2], 'loaded': members}
+    except Exception as error:      # (b), (c): never a weaker key
+        return UncacheableConfiguration(f'the code of {_name(cls)} cannot be keyed: {error}')
+
+
 def implementation_config(cls):
     """Include inherited extraction code, including notebook-defined subclasses."""
-    implementations = []
-    for base in cls.__mro__:
-        if base is object:
-            continue
-        try:
-            code = inspect.getsource(base)
-        except (OSError, TypeError):
-            code = {name: member.__code__ for name, member in vars(base).items()
-                    if inspect.isfunction(member)}
-        implementations.append((_name(base), code))
-    return implementations
+    return ([(_name(base), _class_code(base)) for base in cls.__mro__ if base is not object]
+            + [('numeric libraries', _numeric_libraries())])
+
+
+@functools.lru_cache(maxsize=None)
+def _numeric_libraries():
+    """The installed numeric libraries and their versions; an absent one has no row."""
+    rows = set()
+    try:
+        for name, distribution in _NUMERIC_LIBRARIES:
+            with suppress(metadata.PackageNotFoundError):       # an absent library has no row
+                rows.add((name, metadata.version(distribution)))
+        return tuple(sorted(rows))
+    except Exception as error:      # unreadable metadata: the refusal (FAIL SAFE c)
+        return UncacheableConfiguration(f'cannot read the numeric library versions: {error!r}')
 
 
 _NAME_LIMIT = 255   # bytes of one path component; a file system with a lower limit is not served
@@ -406,8 +638,8 @@ def _name_that_fits(identifier):
 
 
 class store_xarray(_store_xarray):
-    """Existing xarray layer merging, with visible unversioned-cache misses and entry names
-    that fit the file system."""
+    """Existing xarray layer merging, with visible unversioned-cache misses, entry names
+    that fit the file system and a record of each write."""
 
     def get_function_identifier(self, function, call_args):
         name = super().get_function_identifier(function, call_args)
@@ -425,3 +657,23 @@ class store_xarray(_store_xarray):
                 logger.info('Activation cache miss: %s; unversioned entries are retained but cannot be reused',
                             identifier)
         return identifier
+
+    def save(self, result, function_identifier):
+        """Save, then append one line to ``<entry>.writes.jsonl`` beside the entry: the time, the code and
+        software that wrote it, and its layers, dtype and shape after the write. No read uses the file."""
+        super().save(result, function_identifier)
+        path = function_identifier
+        try:
+            import result_caching
+            path = self.storage_path(function_identifier)
+            if os.path.isfile(path) and not getattr(result_caching, 's3_enabled', bool)():     # S3: no record
+                from brainscore_core.environment_check import _score_environment
+                coords = getattr(result, 'coords', {})
+                layers = list(dict.fromkeys(map(str, coords['layer'].values))) if 'layer' in coords else None
+                record = {'time': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), **_score_environment(),
+                          'layers': layers, 'dtype': str(getattr(result, 'dtype', None)),
+                          'shape': list(getattr(result, 'shape', ()))}
+                with open(path + '.writes.jsonl', 'a') as handle:
+                    handle.write(json.dumps(record, sort_keys=True, default=str) + '\n')
+        except Exception as error:      # the record is for audit only: keep the result
+            logger.warning('No write record for the store entry %s: %s', path, error)
