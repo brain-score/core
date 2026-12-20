@@ -731,3 +731,25 @@ def test_a_file_edited_after_the_process_started_is_refused(tmp_path):
     os.utime(tmp_path / 'early.py', (0, 0))
     statement = 'import early; print(extraction_fingerprint(implementation_config(early.Net)))'
     assert _keys(tmp_path, {}, statement)[0] != 'None'
+
+
+class _HookedCallable:
+    __slots__ = ()
+
+    def __getattr__(self, key):
+        raise KeyError(key)
+
+    def __call__(self, x):
+        return x * 2
+
+
+def test_an_unclassified_callable_on_a_module_is_refused_inside_the_catch(caplog):
+    import logging
+    import torch
+    from brainscore_core.extraction_cache import extraction_fingerprint, model_config
+    model = torch.nn.Identity()
+    model.forward = _HookedCallable()
+    assert model(1) == 2
+    with caplog.at_level(logging.WARNING, logger='brainscore_core.extraction_cache'):
+        assert extraction_fingerprint(model_config(model)) is None
+    assert len(caplog.records) == 1

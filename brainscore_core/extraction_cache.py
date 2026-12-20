@@ -349,7 +349,7 @@ def extraction_fingerprint(configuration, *, cache_identifier=None, part=None):
         canonical = _canonical(configuration, set())
         value = next(item for key, item in canonical['mapping'] if key == part)
         return _digest(canonical), _digest(value)
-    except UncacheableConfiguration as error:
+    except Exception as error:      # FAIL SAFE (c): any error while the key is read is the refusal
         logger.warning('Activation cache bypassed: %s', error)
         return None if part is None else (None, None)
 
@@ -416,8 +416,11 @@ def _module_function(value, modules):
     path and its function; a function that holds a module of the model (state not in the key): the refusal."""
     receiver = modules.get(id(value.__self__)) if type(value) is types.MethodType else None
     function = value if receiver is None else value.__func__
-    if type(function) is not types.FunctionType:
-        return receiver, function       # a class, builtin, partial or callable object: by the rule of its type
+    if type(function) is not types.FunctionType:    # a class, builtin, partial or method by its rule; else refused
+        known = (issubclass(type(function), type)
+                 or type(function) in (*_BUILTIN_CODE, functools.partial, types.MethodType))
+        return receiver, function if known else UncacheableConfiguration(
+            f'a callable of type {_name(type(function))} on a model module')
     try:
         held = ([cell.cell_contents for cell in function.__closure__ or ()] + list(function.__defaults__ or ())
                 + list((function.__kwdefaults__ or {}).values()))
