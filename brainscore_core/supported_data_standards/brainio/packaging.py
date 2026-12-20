@@ -46,6 +46,7 @@ from tqdm import tqdm
 from xarray import DataArray
 
 from . import fetch
+from .assemblies import _without_indexes
 from .fetch import resolve_assembly_class
 from .s3 import sha1_hash
 from .upload_validator import validate_packaging_data, validate_stimulus_set_only, validate_assembly_only, ValidationError
@@ -252,8 +253,8 @@ def write_netcdf(assembly, target_netcdf_file, append=False, group=None, compres
     assembly = assembly.copy()
     target_netcdf_file = Path(target_netcdf_file)
     _logger.debug(f"Writing assembly to {target_netcdf_file}")
-    # reset_index can be removed when xarray supports writing MultiIndex to netCDF.
-    assembly = assembly.reset_index(list(assembly.indexes))
+    # can be removed when xarray supports writing MultiIndex to netCDF.
+    assembly = _without_indexes(assembly)
     for name in list(assembly.attrs):
         attr = assembly.attrs[name]
         # We can't serialize complex objects to netCDF.

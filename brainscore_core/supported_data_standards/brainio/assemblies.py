@@ -472,6 +472,26 @@ def get_levels(assembly):
     return levels
 
 
+def _without_indexes(assembly):
+    """
+    The assembly as a plain DataArray in which the index of each dimension is plain coordinates, as
+    `reset_index` of all dimensions gave it on xarray 2022.3.0: first the other coordinates, then a single index
+    `x` as `x_`, then the levels of each MultiIndex. Later xarray keeps a single index under its own name.
+    """
+    variables = assembly.coords.variables
+    index_dims = [name for name in assembly.indexes if name in assembly.dims]
+    singles, levels, index_names = {}, {}, set(index_dims)
+    for dim in index_dims:
+        index, attrs = assembly.indexes[dim], variables[dim].attrs
+        if isinstance(index, pd.MultiIndex):
+            index_names.update(index.names)
+            levels.update({level: xr.Variable(dim, index.get_level_values(level), attrs) for level in index.names})
+        else:
+            singles[f"{dim}_"] = xr.Variable(dim, index, attrs)
+    coords = {name: variable for name, variable in variables.items() if name not in index_names}
+    return DataArray(assembly.variable, coords={**coords, **singles, **levels}, name=assembly.name)
+
+
 def gather_indexes(assembly):
     """This is only necessary as long as xarray cannot persist MultiIndex to netCDF.  """
     for dim in dict.fromkeys(assembly.dims):
@@ -547,7 +567,7 @@ class StimulusMergeAssemblyLoader(StimulusReferenceAssemblyLoader):
 
     def merge_stimulus_set_meta(self, assy, stimulus_set):
         dim_name, index_column = "presentation", "stimulus_id"
-        assy = assy.reset_index(list(assy.indexes))
+        assy = _without_indexes(assy)
         df_of_coords = pd.DataFrame(coords_for_dim(assy, dim_name))
         cols_to_use = stimulus_set.columns.difference(df_of_coords.columns.difference([index_column]))
         merged = df_of_coords.merge(stimulus_set[cols_to_use], on=index_column, how="left")
