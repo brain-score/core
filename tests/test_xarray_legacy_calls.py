@@ -94,3 +94,11 @@ def test_later_form_keeps_a_positional_keep_attrs(later_form):
 def test_later_form_follows_the_keep_attrs_option(later_form):
     with xr.set_options(keep_attrs=True):
         assert later_form('mean', (), {}) == {}
+
+
+def test_later_form_time_bins_refuse_a_coordinate_with_a_level_name(monkeypatch):
+    from brainscore_core.supported_data_standards.brainio import assemblies
+    monkeypatch.setattr(assemblies, '_levels_are_coordinates', lambda: True)
+    assembly = DataAssembly([1, 2], dims='x', coords={'time_bin_start': 42})
+    with pytest.raises(ValueError, match='time_bin_start'):
+        repeat_over_time_bins(assembly, [(1, 2), (2, 3)])
