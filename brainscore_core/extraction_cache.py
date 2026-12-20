@@ -351,6 +351,11 @@ def extraction_fingerprint(configuration, *, cache_identifier=None, part=None):
         return None if part is None else (None, None)
 
 
+# FAIL SAFE, the rule of the code part of the key (model_config to implementation_config): (a) read a member,
+# a slot or a loaded module by its type, without attribute hooks (type(), class and module __dict__, slot
+# descriptors), never by getattr on an arbitrary value; (b) never return a key with less code than the normal
+# path (a file or folder digest is never dropped); (c) a member, storage form or callable that the code cannot
+# classify gives the refusal (UncacheableConfiguration, raised inside the catch: one warning, no store).
 def model_config(model):
     """Model metadata and state, including installed perturbation hooks.
 
@@ -438,11 +443,6 @@ def _file_digest(path):
     return _file_digests[path]
 
 
-# FAIL SAFE, the rule of all key code below: (a) read a member, a slot or a loaded module by its type and
-# without attribute hooks (type(), the class and module __dict__, slot descriptors), never by getattr on an
-# arbitrary value; (b) never return a key with less code than the normal path (a file or folder digest is
-# never dropped); (c) a member, storage form or callable that the code cannot classify gives the refusal
-# (an UncacheableConfiguration value, raised inside the catch: one warning, no store, the extraction runs).
 _BUILTIN_CODE = (types.BuiltinFunctionType, types.WrapperDescriptorType, types.MethodDescriptorType,
                  types.MethodWrapperType, types.ClassMethodDescriptorType, types.GetSetDescriptorType,
                  types.MemberDescriptorType)
@@ -471,8 +471,7 @@ def _code_files(cls):
 
 
 def _member_functions(value):
-    """The functions of a class member, by its type: None for data, [] for builtin code; raises the
-    refusal for a callable or descriptor of another type."""
+    """The functions of a class member by its type: None for data, [] for builtin code, else the refusal."""
     kind = type(value)
     if kind is types.FunctionType:
         return [value]
@@ -489,8 +488,7 @@ def _member_functions(value):
 
 
 def _held(function, held):
-    """Whether the code of a function is in ``held`` files: a wrapper of a library decorator by the
-    functions it wraps."""
+    """Whether ``held`` files hold the code of a function; a wrapper of a library decorator by what it wraps."""
     while type(function) is types.FunctionType and '__wrapped__' in function.__dict__:
         function = function.__dict__['__wrapped__']
     if type(function) is not types.FunctionType:
@@ -506,8 +504,7 @@ def _held(function, held):
 
 @functools.lru_cache(maxsize=None)
 def _library_version(package):
-    """``__version__`` of the loaded ``package``, else the version of the installed distribution of that
-    name if it holds the loaded file (not a local file of the same name), else None: the source rule."""
+    """``__version__`` of ``package``, else that of the distribution that holds its file, else None (source rule)."""
     namespace = _namespace(sys.modules.get(package))
     if type(namespace.get('__version__')) is str:
         return namespace['__version__']
@@ -519,21 +516,10 @@ def _library_version(package):
         return None
 
 
-@functools.lru_cache(maxsize=None)
-def _installed_version(distribution):
-    try:
-        return metadata.version(distribution)
-    except metadata.PackageNotFoundError:
-        return None
-
-
 def _class_code(cls):
-    """The code part of one class. The ``_VERSION`` in its own body (never inherited); a class of a
-    library (a package with a version that is not a Brain-Score package): the package and its version;
-    other code: the syntax of its files with the Python minor version, and the members that the files
-    do not hold (a generated ``__init__``, a method from another file; with no file, every member and
-    each data value). A file modified after the process started, or a member it cannot classify:
-    the refusal."""
+    """The ``_VERSION`` in the class body (never inherited); a library class: its package and version; else the
+    syntax of its files and the members they do not hold (with no file: each member and data value). A file
+    modified after the process started, or a member it cannot classify: the refusal."""
     if '_VERSION' in vars(cls):
         return {'version': vars(cls)['_VERSION']}
     package = cls.__module__.split('.')[0]
@@ -561,10 +547,16 @@ def implementation_config(cls):
             + [('numeric libraries', _numeric_libraries())])
 
 
+@functools.lru_cache(maxsize=None)
 def _numeric_libraries():
     """The installed numeric libraries and their versions; an absent one has no row."""
-    return sorted({(name, _installed_version(distribution)) for name, distribution in _NUMERIC_LIBRARIES
-                   if _installed_version(distribution) is not None})
+    rows = set()
+    for name, distribution in _NUMERIC_LIBRARIES:
+        try:
+            rows.add((name, metadata.version(distribution)))
+        except metadata.PackageNotFoundError:
+            pass
+    return tuple(sorted(rows))
 
 
 _NAME_LIMIT = 255   # bytes of one path component; a file system with a lower limit is not served

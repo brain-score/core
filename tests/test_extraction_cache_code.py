@@ -374,17 +374,17 @@ def test_the_versions_of_the_numeric_libraries_are_in_the_key(monkeypatch):
             raise metadata.PackageNotFoundError(distribution)
         return versions[distribution]
     monkeypatch.setattr(cache.metadata, 'version', version)
-    cache._installed_version.cache_clear()
+    cache._numeric_libraries.cache_clear()
     try:
-        rows = [('numpy', '1.0'), ('opencv', '4.0'), ('pillow', '2.0'), ('scikit-learn', '1.7')]
+        rows = (('numpy', '1.0'), ('opencv', '4.0'), ('pillow', '2.0'), ('scikit-learn', '1.7'))
         assert implementation_config(int)[-1] == ('numeric libraries', rows)
         assert cache.model_config(type('Model', (), {})())['numeric_libraries'] == rows
         before = cache.fingerprint(implementation_config(int))
         versions['scikit-learn'] = '1.8'
-        cache._installed_version.cache_clear()
+        cache._numeric_libraries.cache_clear()
         assert cache.fingerprint(implementation_config(int)) != before
     finally:
-        cache._installed_version.cache_clear()
+        cache._numeric_libraries.cache_clear()
 
 
 def _layer_store(calls):
