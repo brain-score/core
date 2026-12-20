@@ -3,7 +3,7 @@ Pre-flight compatibility checker for Brain-Score (Contract Rules v3, rule 5).
 
 Compatibility is decided from declarations alone: what the benchmark sends
 and asks for, and what the subject says it takes in, produces and requires.
-A subject is compatible with a benchmark when all four hold:
+A subject is compatible with a benchmark when all five hold:
 
 1. every requested output is in ``subject.out_channels``;
 2. at least one benchmark input is in ``subject.in_channels``;
@@ -17,7 +17,11 @@ A subject is compatible with a benchmark when all four hold:
    from the intervention inputs (the catalog's ``StateChange`` channels:
    ``lesion``, ``stimulation``, ``pharmacological``) the subject takes in. A
    subject that lists ``perturbation`` from another input has a malformed
-   declaration (``ValueError``, at pre-flight).
+   declaration (``ValueError``, at pre-flight);
+5. a subject that predicts the units of a brain space itself (the trait
+   ``units:<space>``) is scored only by a benchmark whose ``direct_spaces`` (its
+   own space and each space with an exact index map into it; none when absent)
+   contain that space; two ``units:`` traits are a malformed declaration.
 
 The benchmark declares the inputs its human participants received. A subject
 that takes in only some of them still runs: the streams it cannot take in
@@ -149,10 +153,12 @@ def _looks_like_channels(value) -> bool:
 
 # The channel that says what to do; it is not a stimulus (rule 5.2).
 _INSTRUCTION = 'instruction'
+# The trait of a subject that predicts the units of a brain space itself: units:<space>.
+_UNITS = 'units:'
 
 
 def check_channel_compatibility(subject: Subject, benchmark) -> CompatibilityMatch:
-    """Check the four compatibility conditions and return the match.
+    """Check the five compatibility conditions and return the match.
 
     The subject must take in at least one benchmark input that is a stimulus:
     an instruction alone does not make a pair applicable (rule 5.2).
@@ -241,6 +247,10 @@ def check_channel_compatibility(subject: Subject, benchmark) -> CompatibilityMat
             f"Subject '{subject_id}' declares memory:trial_history but not the "
             f"'{CONTROL_CHANNEL}' input, so it cannot know where a trial starts. "
             f"Add '{CONTROL_CHANNEL}' to in_channels.")
+    spaces = sorted(trait[len(_UNITS):] for trait in getattr(subject, 'traits', ()) if trait.startswith(_UNITS))
+    if len(spaces) > 1:
+        raise ValueError(f'a subject predicts the units of one space; {subject_id} declares '
+                         f'{[_UNITS + space for space in spaces]}')
     required_traits = required_traits_for(getattr(benchmark, 'required_traits', None),
                                            getattr(benchmark, 'trial_memory', 'none'))
 
@@ -312,6 +322,13 @@ def check_channel_compatibility(subject: Subject, benchmark) -> CompatibilityMat
             f"Benchmark '{benchmark_id}' requires subject traits {sorted(missing_traits)}; "
             f"subject '{subject_id}' declares {sorted(subject.traits) or 'none'}."
         )
+
+    space, direct_spaces = (spaces[0], getattr(benchmark, 'direct_spaces', frozenset())) if spaces else (None, ())
+    if space is not None and space not in direct_spaces:
+        raise CompatibilityError(
+            f'{subject_id} predicts the units of {space} itself ({_UNITS}{space}), and '
+            f'{getattr(benchmark, "identifier", benchmark)} has no direct step for {space} (its direct spaces: '
+            f'{sorted(direct_spaces) or "none"}). Score the fitted twin of the model there.')
 
     return CompatibilityMatch(
         subject=subject_id,
