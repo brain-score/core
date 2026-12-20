@@ -140,13 +140,17 @@ def _reduction_kwargs(func, args, kwargs):
 
 
 def _indexer_names(indexers=None, method=None, tolerance=None, drop=False, **indexers_kwargs):
-    return [*(indexers or {}), *indexers_kwargs]
+    return [*(indexers if indexers is not None else {}), *indexers_kwargs]
 
 
 def _call(target, source, func, args, kwargs):
-    """`target.func(*args, **kwargs)`; a `sel` gives the result of xarray 2022.3.0 for a MultiIndex level."""
+    """
+    `target.func(*args, **kwargs)`. On later xarray, a `sel` gives the result of xarray 2022.3.0 for a MultiIndex
+    level; on xarray 2022.3.0 nothing runs after the call.
+    """
     result = getattr(target, func)(*args, **kwargs)
-    if func == 'sel' and not isinstance(target, Score):  # Score.sel of a raw Score removes them itself
+    # Score.sel of a raw Score removes the levels itself
+    if func == 'sel' and not isinstance(target, Score) and _levels_are_coordinates():
         result = _drop_selected_levels(source, result, _indexer_names(*args, **kwargs))
     return result
 
