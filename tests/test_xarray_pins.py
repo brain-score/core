@@ -5,9 +5,11 @@ The expected values are in ``xarray_pins.json`` beside this file. They were made
 tests show each place where a result differs from the frozen one.
 
 Each case is described in one form for each xarray: the class, the dimensions, the index names of each
-dimension, each coordinate and level as ``walk_coords`` gives it (name, dimensions, values) and the
-data. Text values are compared, not their dtype. Floats are stored as hex text, so that a comparison is
-bit for bit.
+dimension, the coordinates and levels as ``walk_coords`` gives them (name, dtype, values, attributes), in
+their order within each dimension, the data with its dtype, and the attributes. The order of coordinates
+across different dimensions is not compared: it is the internal order of the indexes of xarray, which no
+code of ours reads. Text values are compared, not their dtype (object on 2022.3.0, unicode later). Floats
+are stored as hex text, so that a comparison is bit for bit.
 """
 import json
 import pickle
@@ -54,23 +56,56 @@ def _index_names(assembly):
             for dim in assembly.dims}
 
 
+def _dtype(values):
+    values = np.asarray(values)
+    return 'text or object' if values.dtype.kind in 'OUS' else str(values.dtype)
+
+
+def _attrs(attrs):
+    """Attribute values; an assembly or table as its class name."""
+    return {str(key): (type(value).__name__ if isinstance(value, (xr.DataArray, pd.DataFrame)) else _plain(value))
+            for key, value in attrs.items()}
+
+
+def _by_dimensions(entries):
+    """Entries ``(dims, item)`` grouped by their dimensions, in their order within each group."""
+    groups = {}
+    for dims, item in entries:
+        groups.setdefault(','.join(map(str, dims)), []).append(item)
+    return groups
+
+
 def describe(assembly):
     return {
         'class': type(assembly).__name__,
         'dims': list(assembly.dims),
         'index_names': _index_names(assembly),
-        'coords': [[name, list(dims), _plain(np.asarray(values))] for name, dims, values in walk_coords(assembly)],
+        'coords': _by_dimensions(
+            (dims, [name, _dtype(values), _plain(np.asarray(values)), _attrs(assembly.coords[name].attrs)])
+            for name, dims, values in walk_coords(assembly)),
         'data': _plain(np.asarray(assembly.values)),
+        'data_dtype': str(assembly.dtype),
+        'attrs': _attrs(assembly.attrs),
     }
 
 
-def file_variables(path):
-    """The variables of a netCDF file in file order, with their dimensions.
+def file_variables(path, values=True):
+    """The variables of a netCDF file, grouped by their dimensions, in file order within each group: name,
+    dtype, values (``None`` without ``values``) and attributes. The ``coordinates`` attribute is a set of names; its words are sorted.
 
     Read with netCDF4 itself: ``xr.open_dataset`` would share, and then close, the file handle of a lazy load.
     """
+    def attributes(variable):
+        values = {key: _plain(variable.getncattr(key)) for key in variable.ncattrs()}
+        if 'coordinates' in values:
+            values['coordinates'] = ' '.join(sorted(values['coordinates'].split()))
+        return values
+
     with netCDF4.Dataset(path) as dataset:
-        return [[name, list(variable.dimensions)] for name, variable in dataset.variables.items()]
+        return _by_dimensions(
+            (variable.dimensions, [name, _dtype(variable[:]), _plain(np.asarray(variable[:])) if values else None,
+                                   attributes(variable)])
+            for name, variable in dataset.variables.items())
 
 
 # ---------------------------------------------------------------- inputs
@@ -237,9 +272,9 @@ def _committed_files():
     for path in sorted(BRAINIO_FILES.glob('*.nc')):
         cls = SpikeTimesAssembly if 'extras' in path.name else DataAssembly
         loaded = cls.from_files(path)
-        results[path.name] = {'file': file_variables(path), 'class': cls.__name__,
+        results[path.name] = {'file': file_variables(path, values=False), 'class': type(loaded).__name__,
                               'dims': list(loaded.dims), 'index_names': _index_names(loaded),
-                              'coord_names': [name for name, _, _ in walk_coords(loaded)],
+                              'coord_names': _by_dimensions((dims, name) for name, dims, _ in walk_coords(loaded)),
                               'groups': sorted(key for key, value in loaded.attrs.items()
                                                if isinstance(value, DataAssembly))}
     return results
@@ -283,7 +318,23 @@ def descriptions():
     return all_descriptions()
 
 
-@pytest.mark.parametrize('name', _case_names())
+# Later xarray keeps a MultiIndex level that plain sel or isel fixes to one value as a scalar coordinate;
+# xarray 2022.3.0 removed it (sel) or kept only the tuple of the MultiIndex (isel). Core repairs this in multisel
+# and Score.sel; the callers of plain sel and isel repair their own sites. Strict, so that a repair shows.
+LATER_XARRAY_DIFFERS = {'sel/level_two_levels', 'sel/level_three_levels', 'sel/two_levels_of_three', 'isel/scalar',
+                        'edge/repeated_value_sel'}
+
+
+def _operation_params():
+    from brainscore_core.supported_data_standards.brainio.assemblies import _levels_are_coordinates
+    expected_failure = pytest.mark.xfail(
+        condition=_levels_are_coordinates(), strict=True,
+        reason='later xarray keeps a level fixed by plain sel or isel as a scalar coordinate')
+    return [pytest.param(name, marks=expected_failure) if name in LATER_XARRAY_DIFFERS else name
+            for name in _case_names()]
+
+
+@pytest.mark.parametrize('name', _operation_params())
 def test_operation(pins, descriptions, name):
     assert descriptions[name] == pins['operations'][name]
 
