@@ -336,7 +336,7 @@ def test_a_method_bound_to_its_module_is_keyed_by_its_function():
     from brainscore_core.extraction_cache import extraction_fingerprint, model_config
     model = torch.nn.Sequential(torch.nn.Linear(2, 2))
     model[0].forward = types.MethodType(_bound_forward, model[0])
-    assert model_config(model)['module_functions'] == [('0', 'forward', _bound_forward)]
+    assert model_config(model)['module_functions'] == [('0', 'forward', '0', _bound_forward)]
     assert extraction_fingerprint(model_config(model)) is not None
 
 
@@ -544,3 +544,14 @@ def test_a_class_of_an_installed_distribution_with_no_version_attribute_is_keyed
     assert not hasattr(result_caching, '__version__')
     assert implementation_config(result_caching.NotCachedError)[0] == (
         'result_caching.NotCachedError', {'package': 'result_caching', 'version': metadata.version('result_caching')})
+
+
+def test_a_method_bound_to_another_module_of_the_model_is_keyed_with_its_receiver():
+    import torch
+    from brainscore_core.extraction_cache import fingerprint, model_config
+    model = torch.nn.Sequential(torch.nn.Identity(), torch.nn.LeakyReLU(0.2), torch.nn.LeakyReLU(0.5))
+    keys = []
+    for receiver in (1, 2):
+        model[0].forward = model[receiver].forward
+        keys.append(fingerprint(model_config(model)))
+    assert keys[0] != keys[1]

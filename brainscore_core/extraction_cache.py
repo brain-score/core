@@ -361,6 +361,7 @@ def model_config(model):
     tensors = (list(model.parameters()) + list(getattr(model, 'buffers', lambda: [])())
                if hasattr(model, 'parameters') else [])
     torch = sys.modules.get('torch')
+    paths = {id(module): name for name, module in modules}
     return {
         'class': _name(model),
         'config': getattr(model, 'config', None),
@@ -382,16 +383,18 @@ def model_config(model):
         'numeric_libraries': _numeric_libraries(),
         'module_code': [(_name(cls), _class_code(cls)) for cls in dict.fromkeys(
             base for _, module in modules for base in type(module).__mro__ if base is not object)],
-        'module_functions': [(name, attribute, _module_function(value, {id(module) for _, module in modules}))
+        'module_functions': [(name, attribute, *_module_function(value, paths))
                              for name, module in modules for attribute, value in getattr(module, '__dict__', {}).items()
                              if inspect.isfunction(value) or inspect.ismethod(value)],
     }
 
 
 def _module_function(value, modules):
-    """A function stored on a model module (for a method bound to a module of the model, its function), or a
-    refusal if it holds a module of the model, whose state is then not in the key."""
-    function = value.__func__ if inspect.ismethod(value) and id(value.__self__) in modules else value
+    """(receiver, function) of a function stored on a model module: for a method bound to a module of the
+    model, the path of that module and its function; a refusal if it holds a module of the model, whose
+    state is then not in the key."""
+    receiver = modules.get(id(value.__self__)) if inspect.ismethod(value) else None
+    function = value if receiver is None else value.__func__
     try:
         held = ([cell.cell_contents for cell in function.__closure__ or ()] + list(function.__defaults__ or ())
                 + list((function.__kwdefaults__ or {}).values()))
@@ -399,9 +402,9 @@ def _module_function(value, modules):
         held = [function]
     if any(id(item) in modules or id(getattr(item, '__self__', None)) in modules or item is function
            for item in held):
-        return UncacheableConfiguration(f'{function.__qualname__} on a model module holds the model; '
-                                        'store a function that takes the module as an argument')
-    return function
+        return receiver, UncacheableConfiguration(f'{function.__qualname__} on a model module holds the model; '
+                                                  'store a function that takes the module as an argument')
+    return receiver, function
 
 
 def wrapper_config(wrapper, fields):
