@@ -59,6 +59,9 @@ class Score(DataAssembly):
         return self._preserve_raw('reduce', *args, **kwargs, _apply_raw=_apply_raw)
 
     def _preserve_raw(self, func, *args, _apply_raw=False, _ignore_errors=True, **kwargs):
+        if func in ('mean', 'sum', 'std', 'min', 'reduce'):
+            # a reduction drops the attributes, as on xarray 2022.3.0; later xarray keeps them by default
+            kwargs.setdefault('keep_attrs', False)
         result = _call(super(Score, self), self, func, args, kwargs)
         for attr_key, attr_value in self.attrs.items():
             if self.RAW_VALUES_KEY in attr_key:
