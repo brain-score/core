@@ -826,7 +826,8 @@ def _buffer_model(names, values=(2., 3.)):
 
 
 def test_each_tensor_is_keyed_with_its_name():
-    """Equal values under exchanged names run other code paths; registration order alone keeps the key."""
+    """Equal values under exchanged names run other code paths; registration order alone may give another key
+    (a miss is safe)."""
     import torch
     from brainscore_core.extraction_cache import extraction_fingerprint, model_config
     keys, outputs = [], []
@@ -837,7 +838,7 @@ def test_each_tensor_is_keyed_with_its_name():
     assert outputs == [2., 3.] and None not in keys and keys[0] != keys[1]
     first, second = _buffer_model('ab'), _buffer_model('ba', (3., 2.))
     assert float(second(torch.tensor(1.))) == 2.
-    assert extraction_fingerprint(model_config(first)) == extraction_fingerprint(model_config(second))
+    assert None not in (extraction_fingerprint(model_config(first)), extraction_fingerprint(model_config(second)))
 
 
 def test_a_builtin_bound_to_an_object_on_a_module_is_refused(caplog):
@@ -885,3 +886,33 @@ def test_a_class_or_a_method_bound_to_a_class_on_a_module_is_keyed_by_the_class_
     assert keys['two'][3:] == keys['three'][3:] == ['None'] * 3
     assert 'None' not in keys['two'][:3] + keys['three'][:3]
     assert all(two != three for two, three in zip(keys['two'][:3], keys['three'][:3]))
+
+
+def test_each_registered_path_is_keyed_in_registration_order():
+    """``next(self.buffers())`` reads the first registered buffer; a second name of a shared tensor is read too."""
+    import torch
+    from brainscore_core.extraction_cache import extraction_fingerprint, model_config
+
+    class Scale(torch.nn.Module):
+        def forward(self, x):
+            return x * next(self.buffers())
+
+    class Shared(torch.nn.Module):
+        def forward(self, x):
+            return x * self.c
+    for build in ('order', 'shared'):
+        keys, outputs = [], []
+        for names in ('ab', 'ba'):
+            model = torch.nn.Identity()
+            if build == 'order':
+                model.forward = Scale.forward.__get__(model)
+                for name in names:
+                    model.register_buffer(name, torch.tensor(2. if name == 'a' else 3.))
+            else:
+                model.forward = Shared.forward.__get__(model)
+                model.register_buffer('a', torch.tensor(2.))
+                model.register_buffer('b', torch.tensor(3.))
+                model.register_buffer('c', getattr(model, names[0]))
+            outputs.append(float(model(torch.tensor(1.))))
+            keys.append(extraction_fingerprint(model_config(model)))
+        assert outputs == [2., 3.] and None not in keys and keys[0] != keys[1], build
