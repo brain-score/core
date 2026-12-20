@@ -8,7 +8,8 @@ and can also be used to compare two primate measurements (e.g. for ceiling estim
 import logging
 import warnings
 
-from brainscore_core.supported_data_standards.brainio.assemblies import DataAssembly, merge_data_arrays
+from brainscore_core.supported_data_standards.brainio.assemblies import DataAssembly, merge_data_arrays, \
+    _drop_selected_levels
 from brainscore_core.metrics.numeric import per_unit_pearson  # noqa: F401
 
 _logger = logging.getLogger(__name__)
@@ -58,12 +59,12 @@ class Score(DataAssembly):
         return self._preserve_raw('reduce', *args, **kwargs, _apply_raw=_apply_raw)
 
     def _preserve_raw(self, func, *args, _apply_raw=False, _ignore_errors=True, **kwargs):
-        result = getattr(super(Score, self), func)(*args, **kwargs)
+        result = _call(super(Score, self), self, func, args, kwargs)
         for attr_key, attr_value in self.attrs.items():
             if self.RAW_VALUES_KEY in attr_key:
                 if _apply_raw:
                     try:
-                        attr_value = getattr(attr_value, func)(*args, **kwargs)
+                        attr_value = _call(attr_value, attr_value, func, args, kwargs)
                     except Exception as e:
                         if _ignore_errors:
                             # ignore errors with warning. most users will likely only want to access the main score
@@ -110,6 +111,18 @@ class Score(DataAssembly):
                     else:
                         raise ValueError(f"Unknown exception_handling argument '{exception_handling}'")
         return result
+
+
+def _indexer_names(indexers=None, method=None, tolerance=None, drop=False, **indexers_kwargs):
+    return [*(indexers or {}), *indexers_kwargs]
+
+
+def _call(target, source, func, args, kwargs):
+    """`target.func(*args, **kwargs)`; a `sel` gives the result of xarray 2022.3.0 for a MultiIndex level."""
+    result = getattr(target, func)(*args, **kwargs)
+    if func == 'sel' and not isinstance(target, Score):  # Score.sel of a raw Score removes them itself
+        result = _drop_selected_levels(source, result, _indexer_names(*args, **kwargs))
+    return result
 
 
 class Metric:

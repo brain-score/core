@@ -222,6 +222,7 @@ class DataAssembly(DataArray):
                     dim_coords[dim].append(coord)
 
         result = super().sel(method=method, tolerance=tolerance, drop=drop, **indexers)
+        result = _drop_selected_levels(self, result, indexers)
 
         # un-drop potentially dropped dims
         for coord, value in indexers.items():
@@ -355,6 +356,22 @@ def merge_data_arrays(data_arrays):
     merged = xr.merge((data_array.rename('z') for data_array in data_arrays))['z'].rename(None)
     # ensure same class
     return type(data_arrays[0])(merged)
+
+
+def _drop_selected_levels(source, result, names):
+    """
+    Remove the scalar coordinate that later xarray keeps for each MultiIndex level in `names` that a selection
+    fixed to one value. xarray 2022.3.0 removed such a level. A selection of all levels of a MultiIndex stays.
+    """
+    level_index = {}
+    for dim in source.dims:
+        index = source.indexes[dim] if dim in source.indexes else None
+        if isinstance(index, pd.MultiIndex):
+            level_index.update({level: index for level in index.names})
+    selected = [name for name in names if name in level_index]
+    drop = [name for name in selected if name in result.coords and not result.coords[name].dims
+            and not set(level_index[name].names) <= set(selected)]
+    return result.drop_vars(drop) if drop else result
 
 
 def array_is_element(arr, element):
