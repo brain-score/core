@@ -660,3 +660,18 @@ def test_a_function_in_an_instance_slot_that_holds_its_model_is_refused(caplog):
     with caplog.at_level(logging.WARNING, logger='brainscore_core.extraction_cache'):
         assert extraction_fingerprint(model_config(model)) is None
     assert len(caplog.records) == 1 and 'holds the model' in caplog.records[0].getMessage()
+
+
+def _with_an_empty_cell():
+    def inner():
+        return later
+    return inner
+    later = 1       # never runs: ``later`` stays an empty closure cell of ``inner``
+
+
+def test_a_function_with_an_empty_closure_cell_is_refused_inside_the_catch(caplog):
+    import logging
+    from brainscore_core.extraction_cache import extraction_fingerprint
+    with caplog.at_level(logging.WARNING, logger='brainscore_core.extraction_cache'):
+        assert extraction_fingerprint({'preprocessing': _with_an_empty_cell()}) is None
+    assert len(caplog.records) == 1

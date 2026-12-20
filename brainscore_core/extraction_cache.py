@@ -22,7 +22,7 @@ import time
 import types
 import weakref
 from collections.abc import Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from importlib import metadata
 from pathlib import Path
@@ -281,7 +281,10 @@ def _canonical(value, active):
     if inspect.ismethod(value):
         return {'method': convert(value.__func__), 'owner': convert(value.__self__)}
     if inspect.isfunction(value):
-        closure, code = inspect.getclosurevars(value), value.__code__
+        try:
+            closure, code = inspect.getclosurevars(value), value.__code__
+        except ValueError as error:     # an empty closure cell: the refusal (FAIL SAFE c)
+            raise UncacheableConfiguration(f'{value.__qualname__}: {error}') from error
         if (code.co_consts[:1] == (value.__doc__,) and isinstance(value.__doc__, str) and not any(
                 op.opcode in dis.hasconst and op.arg == 0 for op in dis.get_instructions(code))):
             code = code.replace(co_consts=(None,) + code.co_consts[1:])     # a docstring that no code reads
@@ -397,18 +400,15 @@ def model_config(model):
 
 def _instance_values(module):
     """The values in the ``__dict__`` and in the slots of a model module, read without its attribute hooks."""
-    try:
-        values = dict(object.__getattribute__(module, '__dict__'))
-    except AttributeError:          # a module with slots only
-        values = {}
+    values = {}
+    with suppress(AttributeError):      # a module with slots only
+        values.update(object.__getattribute__(module, '__dict__'))
     for base in type(module).__mro__:
         slots = vars(base).get('__slots__', ())
         for slot in (slots,) if type(slots) is str else slots:
             if type(vars(base).get(slot)) is types.MemberDescriptorType:
-                try:
+                with suppress(AttributeError):      # an empty slot
                     values[slot] = vars(base)[slot].__get__(module)
-                except AttributeError:      # an empty slot
-                    pass
     return values
 
 
@@ -569,10 +569,8 @@ def _numeric_libraries():
     """The installed numeric libraries and their versions; an absent one has no row."""
     rows = set()
     for name, distribution in _NUMERIC_LIBRARIES:
-        try:
+        with suppress(metadata.PackageNotFoundError):       # an absent library has no row
             rows.add((name, metadata.version(distribution)))
-        except metadata.PackageNotFoundError:
-            pass
     return tuple(sorted(rows))
 
 
