@@ -292,6 +292,8 @@ def _canonical(value, active):
                 'defaults': convert(value.__defaults__), 'kwdefaults': convert(value.__kwdefaults__),
                 'closure': convert(closure.nonlocals), 'globals': convert(closure.globals)}
     if inspect.isbuiltin(value):
+        if not (value.__self__ is None or issubclass(type(value.__self__), (types.ModuleType, type))):
+            raise UncacheableConfiguration(f'{value.__qualname__} is bound to an object that the key cannot hold')
         return {'builtin': f'{value.__module__}.{value.__qualname__}'}
     if inspect.getattr_static(value, 'cache_config', None) is not None:
         return {'class': _name(value), 'config': convert(value.cache_config())}
@@ -373,8 +375,6 @@ def model_config(model):
     tensors = [tensor for _, tensor in named]
     torch = sys.modules.get('torch')
     paths = {id(module): name for name, module in modules}
-    owners = ({id(tensor): name for name, tensor in [*model.named_parameters(), *model.named_buffers()]}
-              if hasattr(model, 'named_parameters') else {})
     return {
         'class': _name(model),
         'config': getattr(model, 'config', None),
@@ -396,7 +396,7 @@ def model_config(model):
         'numeric_libraries': _numeric_libraries(),
         'module_code': [(_name(cls), _class_code(cls)) for cls in dict.fromkeys(
             base for _, module in modules for base in type(module).__mro__ if base is not object)],
-        'module_functions': [(name, attribute, *_module_function(value, paths, owners)) for name, module in modules
+        'module_functions': [(name, attribute, *_module_function(value, paths)) for name, module in modules
                              for attribute, value in _instance_values(module).items() if callable(value)],
     }
 
@@ -414,15 +414,10 @@ def _instance_values(module):
     return values
 
 
-def _module_function(value, modules, tensors):
+def _module_function(value, modules):
     """(receiver, function) of a callable on a model module: a method bound to a module of the model by that module's
-    path and its function; a builtin bound to a parameter or buffer by its name, to another object: the refusal;
-    a function that holds a module of the model (state not in the key): the refusal."""
-    owner = value.__self__ if type(value) in (types.BuiltinMethodType, types.MethodWrapperType) else None
-    if not (owner is None or issubclass(type(owner), (types.ModuleType, type)) or id(owner) in tensors):
-        return None, UncacheableConfiguration(f'{value.__qualname__} on a model module is bound to an unknown object')
-    if owner is not None and id(owner) in tensors:
-        return tensors[id(owner)], value
+    path and its function; a function that holds a module of the model (state not in the key): the refusal. A
+    builtin bound to an object, also in a partial, is refused by ``_canonical``."""
     receiver = modules.get(id(value.__self__)) if type(value) is types.MethodType else None
     function = value if receiver is None else value.__func__
     if type(function) is not types.FunctionType:    # a class, builtin, partial or method by its rule; else refused

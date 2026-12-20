@@ -785,26 +785,6 @@ def test_an_unreadable_class_namespace_is_refused():
     assert type(implementation_config(type('Odd', (), {'__module__': 3}))[0][1]) is UncacheableConfiguration
 
 
-def test_a_bound_builtin_on_a_module_is_keyed_by_its_receiver_or_refused(caplog):
-    """``m.forward = m.a.mul`` and ``m.b.mul`` run other buffers; a receiver that is no buffer or parameter is
-    refused."""
-    import logging
-    import torch
-    from brainscore_core.extraction_cache import extraction_fingerprint, model_config
-    model, outputs, keys = torch.nn.Identity(), [], []
-    model.register_buffer('a', torch.tensor(2.))
-    model.register_buffer('b', torch.tensor(3.))
-    for tensor in (model.a, model.b):
-        model.forward = tensor.mul
-        outputs.append(float(model(torch.tensor(1.))))
-        keys.append(extraction_fingerprint(model_config(model)))
-    assert outputs == [2., 3.] and None not in keys and keys[0] != keys[1]
-    model.forward = torch.tensor(4.).mul
-    with caplog.at_level(logging.WARNING, logger='brainscore_core.extraction_cache'):
-        assert extraction_fingerprint(model_config(model)) is None
-    assert len(caplog.records) == 1
-
-
 def test_a_wrapper_from_another_local_file_is_in_the_key(tmp_path):
     """``forward`` is wrapped with ``functools.wraps`` by a decorator in ``transform.py``: its multiplier is code
     that the process runs, so a new multiplier gives a new key."""
@@ -858,3 +838,24 @@ def test_each_tensor_is_keyed_with_its_name():
     first, second = _buffer_model('ab'), _buffer_model('ba', (3., 2.))
     assert float(second(torch.tensor(1.))) == 2.
     assert extraction_fingerprint(model_config(first)) == extraction_fingerprint(model_config(second))
+
+
+def test_a_builtin_bound_to_an_object_on_a_module_is_refused(caplog):
+    """A bound builtin, also inside a partial, drops its receiver in the key: the refusal (reviews 4 and 5)."""
+    import functools
+    import logging
+    import torch
+    from brainscore_core.extraction_cache import extraction_fingerprint, model_config
+    for names in ('ab', 'ba'):
+        model = torch.nn.Identity()
+        for name, value in zip(names, (2., 3.)):
+            model.register_buffer(name, torch.tensor(value))
+        for function in (model.a.mul, functools.partial(model.a.add, alpha=2),
+                         functools.partial(functools.partial(model.b.add), alpha=2)):
+            model.forward = function
+            caplog.clear()
+            with caplog.at_level(logging.WARNING, logger='brainscore_core.extraction_cache'):
+                assert extraction_fingerprint(model_config(model)) is None
+            assert len(caplog.records) == 1
+    model.forward = functools.partial(_function('def f(x, factor):\n    return x * factor\n'), factor=model.a)
+    assert extraction_fingerprint(model_config(model)) is not None
