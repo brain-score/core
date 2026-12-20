@@ -464,13 +464,18 @@ def _syntax_digest(source):
     return hashlib.sha256(ast.dump(tree).encode('utf-8')).hexdigest()
 
 
+def _linux_start(stat, uptime, now, ticks_per_second):
+    """The start time from the texts of /proc/self/stat (field 22: clock ticks after boot; the name in field 2
+    can hold spaces and parentheses) and /proc/uptime, 0.1 s early (the uptime has two decimals)."""
+    return now - float(uptime.split()[0]) + int(stat.rsplit(')', 1)[1].split()[19]) / ticks_per_second - 0.1
+
+
 def _process_start():
     """The start time of this process, or None. Linux reads /proc, macOS asks sysctl: once, under 1 ms."""
     try:
         if sys.platform.startswith('linux'):
             with open('/proc/self/stat') as stat, open('/proc/uptime') as uptime:
-                ticks = int(stat.read().rsplit(')', 1)[1].split()[19])     # field 22: clock ticks after boot
-                return time.time() - float(uptime.read().split()[0]) + ticks / os.sysconf('SC_CLK_TCK') - 0.1
+                return _linux_start(stat.read(), uptime.read(), time.time(), os.sysconf('SC_CLK_TCK'))
         if sys.platform == 'darwin':
             import ctypes
             mib, size = (ctypes.c_int * 4)(1, 14, 1, os.getpid()), ctypes.c_size_t(1024)    # KERN_PROC_PID

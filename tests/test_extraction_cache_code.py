@@ -916,3 +916,13 @@ def test_each_registered_path_is_keyed_in_registration_order():
             outputs.append(float(model(torch.tensor(1.))))
             keys.append(extraction_fingerprint(model_config(model)))
         assert outputs == [2., 3.] and None not in keys and keys[0] != keys[1], build
+
+
+def test_the_linux_start_time_is_read_from_recorded_proc_texts():
+    """Texts as Linux gives them (proc(5)); the process name holds spaces and parentheses. Started 1234.56 s after
+    boot, which was 2000.5 s before ``now``: 765.94 s before ``now``, less the 0.1 s margin."""
+    from brainscore_core.extraction_cache import _linux_start
+    stat = ('4242 (py (x) y) S 1 4242 4242 0 -1 4194560 2000 0 0 0 10 5 0 0 20 0 1 0 123456 1000000 500 '
+            '18446744073709551615 1 1 0 0 0 0 0 16781312 2 0 0 0 17 3 0 0 0 0 0\n')
+    assert _linux_start(stat, '2000.50 7000.00\n', 10000.0, 100) == pytest.approx(10000.0 - 765.94 - 0.1)
+    assert _linux_start(stat, '2000.50 7000.00\n', 10000.0, 100) == _linux_start(stat, '2000.50 1.00\n', 10000.0, 100)
