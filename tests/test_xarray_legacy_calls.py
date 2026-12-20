@@ -151,3 +151,19 @@ def test_later_form_reset_gives_the_base_result(index):
         if dim in assembly.indexes:
             assembly[dim].attrs['note'] = dim
     assert _reset_form(_without_indexes(assembly)) == _reset_form(assembly.reset_index(list(assembly.indexes)))
+
+
+def test_later_form_drops_only_a_partly_selected_level(monkeypatch):
+    from brainscore_core.supported_data_standards.brainio import assemblies
+    monkeypatch.setattr(assemblies, '_levels_are_coordinates', lambda: True)
+    source = assemblies.NeuroidAssembly(np.zeros((2, 2)), coords={
+        'stimulus_id': ('presentation', ['a', 'b']), 'repetition': ('presentation', [0, 0]),
+        'neuroid_id': ('neuroid', ['n1', 'n2']), 'region': ('neuroid', ['IT', 'V4'])}, dims=['presentation', 'neuroid'])
+    # the form of later xarray: the level fixed to one value stays as a scalar coordinate
+    later = source.sel(region='IT').assign_coords(region='IT', model='m')
+    result = assemblies._drop_selected_levels(source, later, ['region'])
+    assert 'region' not in result.coords and 'model' in result.coords
+    # a selection of all levels of a MultiIndex keeps its scalar coordinates
+    both = source.sel(neuroid_id='n1', region='IT').assign_coords(neuroid_id='n1', region='IT')
+    assert set(assemblies._drop_selected_levels(source, both, ['neuroid_id', 'region']).coords) >= {
+        'neuroid_id', 'region'}
