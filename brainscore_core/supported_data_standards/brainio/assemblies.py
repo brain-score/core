@@ -26,6 +26,7 @@ This replaces the full BrainIO assemblies module but keeps all functionality
 actually used by Brain-Score models, benchmarks, and data processing.
 """
 
+import functools
 import logging
 import os
 from ast import literal_eval
@@ -48,6 +49,17 @@ def is_fastpath(*args, **kwargs):
     """checks whether a set of args and kwargs would be interpreted by DataArray.__init__"""
     n = 7 # maximum length of args if all arguments to DataArray are positional (as of 0.16.1)
     return ("fastpath" in kwargs and kwargs["fastpath"]) or (len(args) >= n and args[n-1])
+
+
+def _refuse_dimension_names(assembly):
+    """
+    Refuse a coordinate with the name of a dimension that is not its only dimension, as the constructor of
+    xarray 2022.3.0 did. Later xarray accepts it, and a selection by that name is then ambiguous.
+    """
+    for name, variable in assembly.coords.variables.items():
+        if name in assembly.dims and variable.dims != (name,):
+            raise ValueError(f"coordinate {name!r} is a DataArray dimension, but it has the dimensions "
+                             f"{variable.dims!r} rather than ({name!r},)")
 
 
 class DataPoint(object):
@@ -77,6 +89,8 @@ class DataAssembly(DataArray):
             # We take advantage of the almost-idempotence of DataArray.__init__ to gather indexes on a temporary
             # object and then initialize self with that.
             temp = DataArray(*args, **kwargs)
+            if _levels_are_coordinates():
+                _refuse_dimension_names(temp)
             temp = gather_indexes(temp)
             super(DataAssembly, self).__init__(temp)
 
@@ -221,6 +235,7 @@ class DataAssembly(DataArray):
                     dim_coords[dim].append(coord)
 
         result = super().sel(method=method, tolerance=tolerance, drop=drop, **indexers)
+        result = _drop_selected_levels(self, result)
 
         # un-drop potentially dropped dims
         for coord, value in indexers.items():
@@ -351,9 +366,34 @@ class GroupbyError(Exception):
 
 def merge_data_arrays(data_arrays):
     # https://stackoverflow.com/a/50125997/2225200
-    merged = xr.merge((data_array.rename('z') for data_array in data_arrays))['z'].rename(None)
+    # the arguments of xarray 2022.3.0, written out: later xarray changes the defaults
+    merged = xr.merge((data_array.rename('z') for data_array in data_arrays),
+                      compat='no_conflicts', join='outer')['z'].rename(None)
     # ensure same class
     return type(data_arrays[0])(merged)
+
+
+def _drop_selected_levels(source, result):
+    """
+    On later xarray, give the result of a selection on a MultiIndex as xarray 2022.3.0 gave it. Later xarray keeps
+    each level that the selection fixed to one value as a scalar coordinate; xarray 2022.3.0 removed it, and after a
+    selection of all levels it kept only the dimension, as a scalar coordinate with the tuple of the level values.
+    """
+    if not _levels_are_coordinates():
+        return result
+    for dim in dict.fromkeys(source.dims):
+        index = source.indexes[dim] if dim in source.indexes else None
+        if not isinstance(index, pd.MultiIndex):
+            continue
+        fixed = [level for level in index.names if level in result.coords and not result.coords[level].dims]
+        if not fixed:
+            continue
+        if len(fixed) == len(index.names) and dim not in result.coords:
+            value = np.empty((), dtype=object)
+            value[()] = tuple(result.coords[level].values.item() for level in index.names)
+            result = result.assign_coords({dim: ((), value)})
+        result = result.drop_vars(fixed)
+    return result
 
 
 def array_is_element(arr, element):
@@ -398,6 +438,10 @@ def get_metadata_after_2022_06(assembly, dims=None, names_only=False, include_co
                  include_indexes=True, include_multi_indexes=False, include_levels=True):
     """
     Return coords and/or indexes or index levels from an assembly, yielding either `name` or `(name, dims, values)`.
+
+    Each MultiIndex level is a coordinate and a key of `indexes` here. The names come as in
+    `get_metadata_before_2022_06`: a MultiIndex gives its levels in level order at its own place,
+    and a coordinate with a dimension outside `dims` is left out.
     """
     def what(name, dims, values, names_only):
         if names_only:
@@ -406,36 +450,45 @@ def get_metadata_after_2022_06(assembly, dims=None, names_only=False, include_co
             return name, dims, values
     if dims is None:
         dims = assembly.dims + (None,) # all dims plus dimensionless coords
-    for name, values in assembly.coords.items():
-        none_but_keep = (not values.dims) and None in dims
-        shared = not (set(values.dims).isdisjoint(set(dims)))
-        if none_but_keep or shared:
-            if name in assembly.indexes:  # it's an index
-                index = assembly.indexes[name]
-                if len(index.names) > 1:  # it's a MultiIndex or level
-                    if name in index.names:  # it's a level
-                        if include_levels:
-                            yield what(name, values.dims, values.values, names_only)
-                    else:  # it's a MultiIndex
-                        if include_multi_indexes:
-                            yield what(name, values.dims, values.values, names_only)
-                else:  # it's a single Index
-                    if include_indexes:
-                        yield what(name, values.dims, values.values, names_only)
-            else:  # it's a coord
-                if include_coords:
-                    yield what(name, values.dims, values.values, names_only)
+    variables, indexes = assembly.coords.variables, assembly.indexes
+    for name, values in variables.items():
+        is_subset = values.dims and (set(values.dims) <= set(dims))
+        is_dimless = (not values.dims) and None in dims
+        if not (is_subset or is_dimless):
+            continue
+        index = indexes[name] if name in indexes else None
+        if index is None:  # it's a coord
+            if include_coords:
+                yield what(name, values.dims, values.values, names_only)
+        elif isinstance(index, pd.MultiIndex):
+            if name in index.names:  # it's a level, given with its MultiIndex
+                continue
+            if include_multi_indexes:
+                yield what(name, values.dims, values.values, names_only)
+            if include_levels:
+                for level in (level for level in index.names if level in variables):  # all, on later xarray
+                    yield what(level, variables[level].dims, variables[level].values, names_only)
+        else:  # it's a single Index
+            if include_indexes:
+                yield what(name, values.dims, values.values, names_only)
+
+
+@functools.lru_cache(maxsize=None)
+def _levels_are_coordinates():
+    """True from xarray 2022.06 on, where each MultiIndex level is a coordinate and a key of `indexes`."""
+    try:
+        xr.DataArray().stack(create_index=True)
+    except TypeError:
+        return False
+    return True
 
 
 def get_metadata(assembly, dims=None, names_only=False, include_coords=True,
                  include_indexes=True, include_multi_indexes=False, include_levels=True):
-    try:
-        xr.DataArray().stack(create_index=True)
-        yield from get_metadata_after_2022_06(assembly, dims, names_only, include_coords,
-                                              include_indexes, include_multi_indexes, include_levels)
-    except TypeError as e:
-        yield from get_metadata_before_2022_06(assembly, dims, names_only, include_coords,
-                                              include_indexes, include_multi_indexes, include_levels)
+    # the form is checked before the walk, so that an error inside the walk is raised and not taken for the form
+    get_metadata_for_form = get_metadata_after_2022_06 if _levels_are_coordinates() else get_metadata_before_2022_06
+    yield from get_metadata_for_form(assembly, dims, names_only, include_coords,
+                                     include_indexes, include_multi_indexes, include_levels)
 
 
 def coords_for_dim(assembly, dim):
@@ -458,8 +511,37 @@ def get_levels(assembly):
     return levels
 
 
+def _reset_indexes(assembly):
+    """Reset the index of each dimension: on xarray 2022.3.0 as the base did, on later xarray in that form."""
+    if _levels_are_coordinates():
+        return _without_indexes(assembly)
+    return assembly.reset_index(list(assembly.indexes))
+
+
+def _without_indexes(assembly):
+    """
+    The assembly as a plain DataArray in which the index of each dimension is plain coordinates, as
+    `reset_index` of all dimensions gave it on xarray 2022.3.0: first the other coordinates, then a single index
+    `x` as `x_`, then the levels of each MultiIndex. Later xarray keeps a single index under its own name.
+    """
+    variables = assembly.coords.variables
+    index_dims = [name for name in assembly.indexes if name in assembly.dims]
+    singles, levels, index_names = {}, {}, set(index_dims)
+    for dim in index_dims:
+        index, attrs = assembly.indexes[dim], variables[dim].attrs
+        if isinstance(index, pd.MultiIndex):
+            index_names.update(index.names)
+            levels.update({level: xr.Variable(dim, index.get_level_values(level), attrs) for level in index.names})
+        else:
+            singles[f"{dim}_"] = xr.Variable(dim, index, attrs)
+    coords = {name: variable for name, variable in variables.items() if name not in index_names}
+    return DataArray(assembly.variable, coords={**coords, **singles, **levels}, name=assembly.name)
+
+
 def gather_indexes(assembly):
     """This is only necessary as long as xarray cannot persist MultiIndex to netCDF.  """
+    if _levels_are_coordinates():
+        return _gather_indexes_later_form(assembly)
     coords_d = {}
     for dim in assembly.dims:
         coord_names = list(get_metadata(assembly, dims=(dim,), names_only=True, include_indexes=False, include_levels=False))
@@ -467,6 +549,37 @@ def gather_indexes(assembly):
             coords_d[dim] = coord_names
     if coords_d:
         assembly = assembly.set_index(append=True, **coords_d)
+    return assembly
+
+
+def _gather_indexes_later_form(assembly):
+    """`gather_indexes` on later xarray, with the result of xarray 2022.3.0."""
+    for dim in dict.fromkeys(assembly.dims):
+        coord_names = list(get_metadata(assembly, dims=(dim,), names_only=True, include_indexes=False, include_levels=False))
+        if len(coord_names) == 1 and dim not in assembly.indexes:
+            # One coordinate on a dimension without an index becomes the index of the dimension, under the name of
+            # the dimension, as `set_index` did on xarray 2022.3.0. Later xarray keeps the name of the coordinate.
+            name, = coord_names
+            assembly = assembly.assign_coords({dim: (dim, pd.Index(assembly.coords[name].values))}).drop_vars(name)
+        elif coord_names:
+            assembly = _with_level_dtypes(assembly, coord_names)
+            assembly = assembly.set_index(append=True, **{dim: coord_names})
+    return assembly
+
+
+def _with_level_dtypes(assembly, names):
+    """
+    xarray 2022.3.0 built each MultiIndex level through pd.Categorical, which gives an object coordinate the dtype
+    of its values (int64 for integers); later xarray keeps the object dtype. Give such a coordinate the values of
+    pd.Categorical, which are the level values of xarray 2022.3.0.
+    """
+    for name in names:
+        variable = assembly.coords[name].variable
+        if variable.dtype != object:
+            continue
+        values = np.asarray(pd.Categorical(variable.values))
+        if values.dtype != object:
+            assembly = assembly.assign_coords({name: variable.copy(data=values)})
     return assembly
 
 
@@ -531,7 +644,7 @@ class StimulusMergeAssemblyLoader(StimulusReferenceAssemblyLoader):
 
     def merge_stimulus_set_meta(self, assy, stimulus_set):
         dim_name, index_column = "presentation", "stimulus_id"
-        assy = assy.reset_index(list(assy.indexes))
+        assy = _reset_indexes(assy)
         df_of_coords = pd.DataFrame(coords_for_dim(assy, dim_name))
         cols_to_use = stimulus_set.columns.difference(df_of_coords.columns.difference([index_column]))
         merged = df_of_coords.merge(stimulus_set[cols_to_use], on=index_column, how="left")

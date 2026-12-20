@@ -77,7 +77,7 @@ def concat_neuroid_assemblies(
         require_one_time_axis(assemblies, sources=[f'block{i}' for i in range(len(assemblies))])
     if strategy == 'xarray':
         import xarray as xr
-        return xr.concat(list(assemblies), dim='neuroid')
+        return xr.concat(list(assemblies), dim='neuroid', coords='different', compat='equals', join='outer')
     if strategy != 'manual':
         raise ValueError(f"Unknown concat strategy {strategy!r}.")
 

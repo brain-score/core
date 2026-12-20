@@ -778,8 +778,8 @@ def join_events(channel: str, events: list) -> Any:
         if family == 'behavior':
             from .response_formats import _check_one_record
             _check_one_record(channel, payloads)
-            return xr.concat(payloads, dim='presentation')
-        return xr.concat(payloads, dim='presentation', join='exact')
+            return xr.concat(payloads, dim='presentation', coords='different', compat='equals', join='outer')
+        return xr.concat(payloads, dim='presentation', coords='different', compat='equals', join='exact')
     return _collect_neural_events(channel, events) if family == 'neural' else _collect_behavior_events(events)
 
 
@@ -795,7 +795,8 @@ def _join_parts(channel: str, events: list) -> Any:
     for event in events:
         by_part.setdefault(event.meta[PART_KEY], []).append(event.payload)
     # join='exact': the events of a part, and then the parts, must have equal coordinates on every other axis.
-    joined = {part: payloads[0] if len(payloads) == 1 else xr.concat(payloads, dim='presentation', join='exact')
+    joined = {part: payloads[0] if len(payloads) == 1 else xr.concat(
+                  payloads, dim='presentation', coords='different', compat='equals', join='exact')
               for part, payloads in by_part.items()}
     (first, reference), *others = joined.items()
     shown = _presentations(reference)
@@ -816,7 +817,8 @@ def _join_parts(channel: str, events: list) -> Any:
                                  f"{first!r}: {name!r} differs first at presentation {at} "
                                  f"({(a[at] if at < len(a) else b[at])!r}); "
                                  f"{len(a)} and {len(b)} presentations.")
-    return xr.concat(list(joined.values()), dim='neuroid', join='exact') if others else reference
+    return xr.concat(list(joined.values()), dim='neuroid', coords='different', compat='equals',
+                     join='exact') if others else reference
 
 
 def _presentations(payload) -> dict:

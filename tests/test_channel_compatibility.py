@@ -533,3 +533,69 @@ def test_an_object_that_is_not_a_subject_is_refused_with_a_remedy():
     Subject.register(Registered)
     with pytest.raises(TypeError, match='subclass Subject'):
         check_channel_compatibility(Registered(), benchmark)
+
+
+class _UnitsSubject(_Subject):
+    """A subject with traits, for example ``units:<space>`` (it predicts the units of a brain space itself)."""
+
+    def __init__(self, traits=(), in_channels=("vision:image",), out_channels=("neural:IT",)):
+        super().__init__(in_channels=in_channels, out_channels=out_channels, identifier="direct-model")
+        self._traits = set(traits)
+
+    @property
+    def traits(self):
+        return set(self._traits)
+
+
+def _direct_benchmark(**fields):
+    benchmark = _Benchmark(required_input_channels={"vision:image"}, requested_output_channels={"neural:IT"},
+                           identifier="voxels")
+    for name, value in fields.items():
+        setattr(benchmark, name, value)
+    return benchmark
+
+
+# The text of unified ``direct_refusal`` (brainscore/benchmarks/_voxel_benchmark.py), word for word.
+_REFUSAL = ("direct-model predicts the units of fsaverage5 itself (units:fsaverage5), and voxels has no direct "
+            "step for fsaverage5 (its direct spaces: {spaces}). Score the fitted twin of the model there.")
+
+
+@pytest.mark.parametrize("fields, spaces", [
+    ({}, "none"),
+    ({"direct_spaces": frozenset()}, "none"),
+    ({"direct_spaces": frozenset({"fsaverage", "fsaverage6"})}, "['fsaverage', 'fsaverage6']"),
+])
+def test_a_units_subject_is_na_on_a_benchmark_with_no_direct_step_for_its_space(fields, spaces):
+    with pytest.raises(CompatibilityError) as error:
+        check_channel_compatibility(_UnitsSubject({"units:fsaverage5"}), _direct_benchmark(**fields))
+    assert str(error.value) == _REFUSAL.format(spaces=spaces)
+    assert error.value.channels == frozenset()
+
+
+def test_a_units_subject_matches_a_benchmark_with_a_direct_step_for_its_space_as_without_the_trait():
+    benchmark = _direct_benchmark(direct_spaces=frozenset({"fsaverage", "fsaverage5"}))
+    match = check_channel_compatibility(_UnitsSubject({"units:fsaverage5", "choice:any_labels"}), benchmark)
+    assert match == check_channel_compatibility(_UnitsSubject({"choice:any_labels"}), benchmark)
+
+
+@pytest.mark.parametrize("fields", [{}, {"direct_spaces": frozenset()}, {"direct_spaces": frozenset({"fsaverage"})}])
+def test_a_subject_with_no_units_trait_is_unchanged_by_direct_spaces(fields):
+    plain = check_channel_compatibility(_UnitsSubject({"choice:any_labels"}), _direct_benchmark())
+    assert check_channel_compatibility(_UnitsSubject({"choice:any_labels"}), _direct_benchmark(**fields)) == plain
+
+
+def test_two_units_traits_are_a_malformed_declaration():
+    subject = _UnitsSubject({"units:fsaverage5", "units:fsaverage"})
+    with pytest.raises(ValueError, match=r"a subject predicts the units of one space; direct-model declares "
+                                         r"\['units:fsaverage', 'units:fsaverage5'\]"):
+        check_channel_compatibility(subject, _direct_benchmark(direct_spaces=frozenset({"fsaverage5"})))
+
+
+def test_a_channel_refusal_and_a_missing_trait_come_before_the_direct_refusal():
+    subject = _UnitsSubject({"units:fsaverage5"}, out_channels=("neural:V1",))
+    with pytest.raises(CompatibilityError, match="cannot produce output channels") as error:
+        check_channel_compatibility(subject, _direct_benchmark())
+    assert error.value.channels == frozenset({"neural:IT"})
+    with pytest.raises(CompatibilityError, match="requires subject traits"):
+        check_channel_compatibility(_UnitsSubject({"units:fsaverage5"}),
+                                    _direct_benchmark(required_traits={"choice:any_labels"}))

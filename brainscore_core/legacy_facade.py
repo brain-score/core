@@ -709,9 +709,17 @@ def repeat_over_time_bins(assembly, time_bins: Optional[Sequence[Tuple[int, int]
     import xarray as xr
 
     plain = xr.DataArray(assembly)
-    stacked = xr.concat([plain] * len(bins), dim='time_bin')
-    stacked = stacked.assign_coords(time_bin=pd.MultiIndex.from_tuples(
-        bins, names=['time_bin_start', 'time_bin_end']))
+    stacked = xr.concat([plain] * len(bins), dim='time_bin', coords='different', compat='equals', join='outer')
+    index = pd.MultiIndex.from_tuples(bins, names=['time_bin_start', 'time_bin_end'])
+    from brainscore_core.supported_data_standards.brainio.assemblies import _levels_are_coordinates
+    if _levels_are_coordinates():
+        # later xarray warns on a pd.MultiIndex given as a coordinate; give the same index as coordinates
+        conflicts = [name for name in index.names if name in stacked.coords]
+        if conflicts:
+            raise ValueError(f"conflicting MultiIndex level name(s): {conflicts} are coordinates already")
+        stacked = stacked.assign_coords(xr.Coordinates.from_pandas_multiindex(index, 'time_bin'))
+    else:
+        stacked = stacked.assign_coords(time_bin=index)
     return type(assembly)(stacked)
 
 
