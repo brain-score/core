@@ -365,6 +365,8 @@ def _drop_selected_levels(source, result, names):
     Remove the scalar coordinate that later xarray keeps for each MultiIndex level in `names` that a selection
     fixed to one value. xarray 2022.3.0 removed such a level. A selection of all levels of a MultiIndex stays.
     """
+    if not _levels_are_coordinates():
+        return result
     level_index = {}
     for dim in source.dims:
         index = source.indexes[dim] if dim in source.indexes else None
