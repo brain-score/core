@@ -16,6 +16,7 @@ def _keys(folder, files, statement):
         path = folder / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(textwrap.dedent(text))
+        os.utime(path, (0, 0))      # older than the new process
     code = 'from brainscore_core.extraction_cache import *\n' + textwrap.dedent(statement)
     path = os.pathsep.join(item for item in (str(folder), os.environ.get('PYTHONPATH')) if item)
     output = subprocess.check_output([sys.executable, '-c', code], text=True,
@@ -712,3 +713,21 @@ def test_a_function_in_a_private_slot_is_in_the_key_and_a_closure_over_its_model
     with caplog.at_level(logging.WARNING, logger='brainscore_core.extraction_cache'):
         assert extraction_fingerprint(model_config(model)) is None
     assert len(caplog.records) == 1 and 'holds the model' in caplog.records[0].getMessage()
+
+
+def test_a_file_edited_after_the_process_started_is_refused(tmp_path):
+    """The file is edited after its class was imported and before the cache module is: the first process
+    refuses (its loaded code is not the file), a new process keys the new file."""
+    keys = _keys(tmp_path, {'early.py': 'class Net:\n    def forward(self, x):\n        return x * 2\n'}, '''
+        import sys
+        del sys.modules['brainscore_core.extraction_cache']     # imported again after the edit below
+        import early, pathlib
+        path = pathlib.Path(early.__file__)
+        path.write_text(path.read_text().replace('x * 2', 'x * 30'))
+        from brainscore_core.extraction_cache import extraction_fingerprint, implementation_config
+        print(extraction_fingerprint(implementation_config(early.Net)))
+        ''')
+    assert keys == ['None']
+    os.utime(tmp_path / 'early.py', (0, 0))
+    statement = 'import early; print(extraction_fingerprint(implementation_config(early.Net)))'
+    assert _keys(tmp_path, {}, statement)[0] != 'None'

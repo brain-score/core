@@ -16,6 +16,7 @@ import inspect
 import json
 import logging
 import os
+import struct
 import sys
 import threading
 import time
@@ -39,7 +40,6 @@ __all__ = [
 logger = logging.getLogger('brainscore_core.extraction_cache')
 _weight_hashes = ContextVar('brainscore_weight_hashes', default=None)
 _HASH_CHUNK_BYTES = 4 * 1024 * 1024
-_START = time.time()    # a source file modified later is not what the process runs
 _BRAINSCORE_PACKAGES = frozenset({'brainscore_core', 'brainscore_vision', 'brainscore_language', 'brainscore'})
 _file_digests = {}
 # Libraries whose release can move the values of preprocessing or reduction: (name, distribution).
@@ -450,9 +450,33 @@ def _syntax_digest(source):
     return hashlib.sha256(ast.dump(tree).encode('utf-8')).hexdigest()
 
 
+def _process_start():
+    """The start time of this process, or None. Linux reads /proc, macOS asks sysctl: once, under 1 ms."""
+    try:
+        if sys.platform.startswith('linux'):
+            with open('/proc/self/stat') as stat, open('/proc/uptime') as uptime:
+                ticks = int(stat.read().rsplit(')', 1)[1].split()[19])     # field 22: clock ticks after boot
+                return time.time() - float(uptime.read().split()[0]) + ticks / os.sysconf('SC_CLK_TCK') - 0.1
+        if sys.platform == 'darwin':
+            import ctypes
+            mib, size = (ctypes.c_int * 4)(1, 14, 1, os.getpid()), ctypes.c_size_t(1024)    # KERN_PROC_PID
+            buffer = ctypes.create_string_buffer(size.value)
+            if ctypes.CDLL(None).sysctl(mib, 4, buffer, ctypes.byref(size), None, ctypes.c_size_t(0)) == 0:
+                seconds, microseconds = struct.unpack_from('qi', buffer)     # kinfo_proc starts with p_starttime
+                return seconds + microseconds / 1e6
+    except Exception:       # no start time: no file digest (FAIL SAFE b)
+        pass
+    return None
+
+
+_START = _process_start()
+
+
 def _file_digest(path):
-    if os.stat(path).st_mtime > _START:
-        raise OSError(f'{path} was modified after the process started')
+    """The syntax digest of a file that is not modified after the process started: an earlier import may run
+    its older text (FAIL SAFE b; with no start time, no file is trusted)."""
+    if _START is None or os.stat(path).st_mtime > _START:
+        raise OSError(f'{path} may differ from the code that the process loaded')
     if path not in _file_digests:
         with open(path, 'rb') as handle:
             _file_digests[path] = _syntax_digest(handle.read())
