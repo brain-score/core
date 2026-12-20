@@ -42,7 +42,9 @@ def test_reset_index():
         dims=['a', 'b']
     )
     assert assy["a"].variable.level_names == ["up", "down"]
-    assert list(assy.indexes) == ["a", "b"]
+    # later xarray also lists each MultiIndex level as a key of indexes; compare the indexes of the dimensions
+    assert [name for name in assy.indexes if name in assy.dims] == ["a", "b"]
+    assert list(assy.indexes["a"].names) == ["up", "down"]
     assy = assy.reset_index(list(assy.indexes))
     assert assy["a"].variable.level_names is None
     assert get_levels(assy) == []
