@@ -178,25 +178,26 @@ def test_a_class_of_a_library_is_keyed_by_its_package_and_version(tmp_path):
         ''')
 
 
-def test_code_with_no_stable_file_is_keyed_by_its_loaded_code(tmp_path, monkeypatch):
-    """A class made by exec or type(), and a class whose file was modified after the process
-    started, are keyed by their loaded functions, as before."""
-    from brainscore_core.extraction_cache import fingerprint
+def test_code_with_no_file_is_keyed_by_its_members_and_a_file_modified_later_is_refused(tmp_path, monkeypatch):
+    """A class made by exec or type(): each member by the function rule and each data value; a class
+    whose file was modified after the process started: the refusal, never a key with less code."""
+    from brainscore_core.extraction_cache import UncacheableConfiguration, extraction_fingerprint, fingerprint
     namespace = {}
     exec('class Made:\n    def run(self, x):\n        return x + 1\n', namespace)
-    code = implementation_config(namespace['Made'])[0][1]
-    assert set(code) == {'run'} and code['run'] is namespace['Made'].run.__code__
-    assert implementation_config(type('Typed', (), {'factor': 2}))[:-1] == [(f'{__name__}.Typed', {})]
+    assert implementation_config(namespace['Made'])[0][1]['loaded'] == {'run': [namespace['Made'].run]}
+    assert implementation_config(type('Typed', (), {'factor': 2}))[0][1]['loaded'] == {'factor': 2}
+    assert fingerprint(implementation_config(type('Typed', (), {'factor': 2}))) != fingerprint(
+        implementation_config(type('Typed', (), {'factor': 3})))
 
     (tmp_path / 'late_toy.py').write_text('class Late:\n    def run(self, x):\n        return x\n')
     monkeypatch.syspath_prepend(str(tmp_path))
     import late_toy
-    assert 'syntax' not in implementation_config(late_toy.Late)[0][1]       # written after the start
+    assert type(implementation_config(late_toy.Late)[0][1]) is UncacheableConfiguration  # written after the start
+    assert extraction_fingerprint(implementation_config(late_toy.Late)) is None
     os.utime(tmp_path / 'late_toy.py', (0, 0))
-    assert 'syntax' in implementation_config(late_toy.Late)[0][1]
-    before = fingerprint(implementation_config(late_toy.Late))
+    assert implementation_config(late_toy.Late)[0][1]['syntax']
     os.utime(tmp_path / 'late_toy.py')
-    assert fingerprint(implementation_config(late_toy.Late)) != before
+    assert extraction_fingerprint(implementation_config(late_toy.Late)) is None
 
 
 def test_a_method_that_another_file_defines_adds_its_loaded_code_to_the_digest(tmp_path, monkeypatch):
@@ -211,7 +212,7 @@ def test_a_method_that_another_file_defines_adds_its_loaded_code_to_the_digest(t
     assert 'syntax' in code and code['loaded'] == {}
     monkeypatch.setattr(host_toy.Host, 'run', guest_toy.run)
     patched = implementation_config(host_toy.Host)[0][1]
-    assert patched['syntax'] == code['syntax'] and patched['loaded'] == {'run': guest_toy.run}
+    assert patched['syntax'] == code['syntax'] and patched['loaded'] == {'run': [guest_toy.run]}
 
 
 def test_a_method_that_a_library_decorator_wraps_is_keyed_by_the_file_of_the_class(tmp_path):
@@ -589,3 +590,46 @@ def test_a_captured_value_with_any_attribute_lookup_does_not_raise(holds_module,
     with caplog.at_level(logging.WARNING, logger='brainscore_core.extraction_cache'):
         key = extraction_fingerprint(model_config(model))
     assert (key is None) == holds_module and len(caplog.records) == int(holds_module)
+
+
+def test_a_class_attribute_with_an_attribute_hook_keeps_the_digest_of_the_folder(tmp_path):
+    """A member is read by its type only: a mapping whose attribute lookup raises does not drop the
+    digest of the plugin folder."""
+    plugin = {**PLUGIN, 'toy/models/net/__init__.py': '''
+        from .helpers import scale
+
+
+        class Options(dict):
+            __getattr__ = dict.__getitem__
+
+
+        class Other:
+            options = Options()
+
+            def forward(self, x):
+                return scale(x)
+        '''}
+    keys = _variants(tmp_path, plugin, {
+        'plain': None,
+        'helper': ('toy/models/net/helpers.py', '2 * x', '3 * x'),
+    }, 'import toy.models.net as m; print(fingerprint(implementation_config(m.Other)))')
+    assert keys['helper'] != keys['plain']
+
+
+def test_a_class_member_is_classified_by_its_type_and_an_unknown_callable_is_refused(tmp_path, monkeypatch):
+    from brainscore_core.extraction_cache import UncacheableConfiguration
+    host = 'class Host:\n    limit = {"a": 1}\n\n    def run(self, x):\n        return x\n'
+    (tmp_path / 'typed_host.py').write_text(host)
+    (tmp_path / 'typed_guest.py').write_text('def scale(x):\n    return -x\n\n\nclass Tool:\n    def __call__(self):\n'
+                                             '        return 1\n')
+    for path in tmp_path.iterdir():
+        os.utime(path, (0, 0))
+    monkeypatch.syspath_prepend(str(tmp_path))
+    import typed_guest
+    import typed_host
+    monkeypatch.setattr(typed_host.Host, 'helper', staticmethod(typed_guest.scale), raising=False)
+    monkeypatch.setattr(typed_host.Host, 'value', property(typed_guest.scale), raising=False)
+    code = implementation_config(typed_host.Host)[0][1]
+    assert code['syntax'] and code['loaded'] == {'helper': [typed_guest.scale], 'value': [typed_guest.scale]}
+    monkeypatch.setattr(typed_host.Host, 'tool', typed_guest.Tool(), raising=False)
+    assert type(implementation_config(typed_host.Host)[0][1]) is UncacheableConfiguration

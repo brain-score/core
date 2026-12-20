@@ -438,33 +438,67 @@ def _file_digest(path):
     return _file_digests[path]
 
 
+# FAIL SAFE, the rule of all key code below: (a) read a member, a slot or a loaded module by its type and
+# without attribute hooks (type(), the class and module __dict__, slot descriptors), never by getattr on an
+# arbitrary value; (b) never return a key with less code than the normal path (a file or folder digest is
+# never dropped); (c) a member, storage form or callable that the code cannot classify gives the refusal
+# (an UncacheableConfiguration value, raised inside the catch: one warning, no store, the extraction runs).
+_BUILTIN_CODE = (types.BuiltinFunctionType, types.WrapperDescriptorType, types.MethodDescriptorType,
+                 types.MethodWrapperType, types.ClassMethodDescriptorType, types.GetSetDescriptorType,
+                 types.MemberDescriptorType)
+
+
+def _namespace(module):
+    return object.__getattribute__(module, '__dict__') if issubclass(type(module), types.ModuleType) else {}
+
+
 def _code_files(cls):
     """(name, path) of the files that hold a class: each ``.py`` file of its plugin folder
-    (``<package>.models.<name>``) except ``test.py``, else its own file; and the members whose code
-    is not in these files (a generated ``__init__``, a method from another file)."""
-    path = Path(inspect.getsourcefile(cls))
-    inspect.getsource(cls)          # the file defines the class (not exec, not type())
+    (``<package>.models.<name>``) except ``test.py``, else its own file; none for a class with no file."""
+    try:
+        path = Path(inspect.getsourcefile(cls))
+        inspect.getsource(cls)          # the file defines the class (not exec, not type())
+    except (OSError, TypeError):
+        return []
     parts = cls.__module__.split('.')
     plugin = sys.modules.get('.'.join(parts[:3])) if len(parts) > 2 and parts[1] == 'models' else None
-    folders = list(getattr(plugin, '__path__', ()))
+    folders = list(_namespace(plugin).get('__path__', ()))
     if folders:
         root = Path(folders[0])
-        files = sorted((file.relative_to(root).as_posix(), file) for file in root.rglob('*.py')
-                       if file.name != 'test.py')
-    else:
-        files = [(path.name, path)]
-    held = {os.path.realpath(file) for _, file in files}
-    return files, {name: inspect.unwrap(getattr(member, '__func__', member)) for name, member in vars(cls).items()
-                   if not _held(member, held)}
+        return sorted((file.relative_to(root).as_posix(), file) for file in root.rglob('*.py')
+                      if file.name != 'test.py')
+    return [(path.name, path)]
 
 
-def _held(member, held):
-    """Whether the code of a class member is in ``held`` files: a wrapper of a library decorator
-    by the functions it wraps."""
-    function = inspect.unwrap(getattr(member, '__func__', member))
-    if not inspect.isfunction(function) or os.path.realpath(function.__code__.co_filename) in held:
+def _member_functions(value):
+    """The functions of a class member, by its type: None for data, [] for builtin code; raises the
+    refusal for a callable or descriptor of another type."""
+    kind = type(value)
+    if kind is types.FunctionType:
+        return [value]
+    if kind in (staticmethod, classmethod, functools.partial, functools.partialmethod, functools.cached_property):
+        return _member_functions(value.__func__ if kind in (staticmethod, classmethod) else value.func)
+    if kind is property:
+        return [function for part in (value.fget, value.fset, value.fdel) if part is not None
+                for function in _member_functions(part)]
+    if kind in _BUILTIN_CODE:
+        return []
+    if issubclass(kind, type) or not any('__get__' in vars(base) or '__call__' in vars(base) for base in kind.__mro__):
+        return None
+    raise UncacheableConfiguration(f'cannot tell the code of a class member of type {_name(kind)}')
+
+
+def _held(function, held):
+    """Whether the code of a function is in ``held`` files: a wrapper of a library decorator by the
+    functions it wraps."""
+    while type(function) is types.FunctionType and '__wrapped__' in function.__dict__:
+        function = function.__dict__['__wrapped__']
+    if type(function) is not types.FunctionType:
+        raise UncacheableConfiguration(f'cannot tell the code that {_name(function)} wraps')
+    if os.path.realpath(function.__code__.co_filename) in held:
         return True
-    wrapped = [cell.cell_contents for cell in function.__closure__ or () if inspect.isfunction(cell.cell_contents)]
+    wrapped = [cell.cell_contents for cell in function.__closure__ or ()
+               if type(cell.cell_contents) is types.FunctionType]
     package = (function.__module__ or '').split('.')[0]
     return (package not in _BRAINSCORE_PACKAGES and _library_version(package) is not None and bool(wrapped)
             and all(_held(item, held) for item in wrapped))
@@ -473,16 +507,15 @@ def _held(member, held):
 @functools.lru_cache(maxsize=None)
 def _library_version(package):
     """``__version__`` of the loaded ``package``, else the version of the installed distribution of that
-    name if it holds the loaded file (not a local file of the same name), else None."""
-    module = sys.modules.get(package)
-    version = getattr(module, '__version__', None)
-    if isinstance(version, str):
-        return version
+    name if it holds the loaded file (not a local file of the same name), else None: the source rule."""
+    namespace = _namespace(sys.modules.get(package))
+    if type(namespace.get('__version__')) is str:
+        return namespace['__version__']
     try:
         distribution = metadata.distribution(package)
-        path = Path(module.__file__).resolve().relative_to(Path(distribution.locate_file('')).resolve())
+        path = Path(namespace['__file__']).resolve().relative_to(Path(distribution.locate_file('')).resolve())
         return distribution.version if path.as_posix() in {str(file) for file in distribution.files or ()} else None
-    except Exception:       # no such distribution, no file, or a file outside it
+    except Exception:       # no such distribution, no file, or a file outside it: the stronger source rule
         return None
 
 
@@ -490,26 +523,36 @@ def _library_version(package):
 def _installed_version(distribution):
     try:
         return metadata.version(distribution)
-    except (metadata.PackageNotFoundError, ValueError):
+    except metadata.PackageNotFoundError:
         return None
 
 
 def _class_code(cls):
     """The code part of one class. The ``_VERSION`` in its own body (never inherited); a class of a
     library (a package with a version that is not a Brain-Score package): the package and its version;
-    other code: the syntax of its files with the Python minor version, and the loaded members that the
-    files do not hold; no stable file: the loaded code."""
+    other code: the syntax of its files with the Python minor version, and the members that the files
+    do not hold (a generated ``__init__``, a method from another file; with no file, every member and
+    each data value). A file modified after the process started, or a member it cannot classify:
+    the refusal."""
     if '_VERSION' in vars(cls):
         return {'version': vars(cls)['_VERSION']}
     package = cls.__module__.split('.')[0]
     if package not in _BRAINSCORE_PACKAGES and _library_version(package) is not None:
         return {'package': package, 'version': _library_version(package)}
     try:
-        files, members = _code_files(cls)
+        files = _code_files(cls)
+        held, members = {os.path.realpath(file) for _, file in files}, {}
+        for name, value in vars(cls).items():
+            functions = _member_functions(value)
+            if ((functions is None or type(value) is functools.partial) and not files
+                    and not (name.startswith('__') and name.endswith('__'))):
+                members[name] = value
+            elif functions and not all(_held(function, held) for function in functions):
+                members[name] = functions
         return {'syntax': [(name, _file_digest(file)) for name, file in files],
                 'python': '%d.%d' % sys.version_info[:2], 'loaded': members}
-    except Exception:       # never raise while a key is built: the loaded code keys it
-        return {name: member.__code__ for name, member in vars(cls).items() if inspect.isfunction(member)}
+    except Exception as error:      # (b), (c): never a weaker key
+        return UncacheableConfiguration(f'the code of {_name(cls)} cannot be keyed: {error}')
 
 
 def implementation_config(cls):
