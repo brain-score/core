@@ -466,7 +466,7 @@ def get_metadata_after_2022_06(assembly, dims=None, names_only=False, include_co
             if include_multi_indexes:
                 yield what(name, values.dims, values.values, names_only)
             if include_levels:
-                for level in index.names:
+                for level in (level for level in index.names if level in variables):  # all, on later xarray
                     yield what(level, variables[level].dims, variables[level].values, names_only)
         else:  # it's a single Index
             if include_indexes:
