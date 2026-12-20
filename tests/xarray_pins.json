@@ -1,0 +1,3782 @@
+{
+ "committed_files": {
+  "assy_test_TestMe.nc": {
+   "class": "DataAssembly",
+   "coord_names": [
+    "stimulus_id",
+    "repetition",
+    "neuroid_id",
+    "foo"
+   ],
+   "dims": [
+    "presentation",
+    "neuroid"
+   ],
+   "file": [
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ]
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ]
+    ],
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ]
+    ],
+    [
+     "foo",
+     [
+      "neuroid"
+     ]
+    ],
+    [
+     "data",
+     [
+      "presentation",
+      "neuroid"
+     ]
+    ]
+   ],
+   "groups": [],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "foo"
+    ],
+    "presentation": [
+     "stimulus_id",
+     "repetition"
+    ]
+   }
+  },
+  "assy_test_package_assembly.nc": {
+   "class": "DataAssembly",
+   "coord_names": [
+    "image_id",
+    "image_type",
+    "stimulus_id",
+    "neuroid_id",
+    "neuroid_type",
+    "time_bin_start",
+    "time_bin_end"
+   ],
+   "dims": [
+    "presentation",
+    "neuroid",
+    "time_bin"
+   ],
+   "file": [
+    [
+     "image_id",
+     [
+      "presentation"
+     ]
+    ],
+    [
+     "image_type",
+     [
+      "presentation"
+     ]
+    ],
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ]
+    ],
+    [
+     "neuroid_type",
+     [
+      "neuroid"
+     ]
+    ],
+    [
+     "time_bin_start",
+     [
+      "time_bin"
+     ]
+    ],
+    [
+     "time_bin_end",
+     [
+      "time_bin"
+     ]
+    ],
+    [
+     "__xarray_dataarray_variable__",
+     [
+      "presentation",
+      "neuroid",
+      "time_bin"
+     ]
+    ]
+   ],
+   "groups": [],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "neuroid_type"
+    ],
+    "presentation": [
+     "image_id",
+     "image_type",
+     "stimulus_id"
+    ],
+    "time_bin": [
+     "time_bin_start",
+     "time_bin_end"
+    ]
+   }
+  },
+  "assy_test_package_assembly_extras.nc": {
+   "class": "SpikeTimesAssembly",
+   "coord_names": [
+    "neuroid_id",
+    "project",
+    "datetime",
+    "animal",
+    "hemisphere",
+    "region",
+    "subregion",
+    "array",
+    "bank",
+    "electrode",
+    "column",
+    "row",
+    "label"
+   ],
+   "dims": [
+    "event"
+   ],
+   "file": [
+    [
+     "neuroid_id",
+     [
+      "event"
+     ]
+    ],
+    [
+     "project",
+     [
+      "event"
+     ]
+    ],
+    [
+     "datetime",
+     [
+      "event"
+     ]
+    ],
+    [
+     "animal",
+     [
+      "event"
+     ]
+    ],
+    [
+     "hemisphere",
+     [
+      "event"
+     ]
+    ],
+    [
+     "region",
+     [
+      "event"
+     ]
+    ],
+    [
+     "subregion",
+     [
+      "event"
+     ]
+    ],
+    [
+     "array",
+     [
+      "event"
+     ]
+    ],
+    [
+     "bank",
+     [
+      "event"
+     ]
+    ],
+    [
+     "electrode",
+     [
+      "event"
+     ]
+    ],
+    [
+     "column",
+     [
+      "event"
+     ]
+    ],
+    [
+     "row",
+     [
+      "event"
+     ]
+    ],
+    [
+     "label",
+     [
+      "event"
+     ]
+    ],
+    [
+     "data",
+     [
+      "event"
+     ]
+    ]
+   ],
+   "groups": [
+    "test"
+   ],
+   "index_names": {
+    "event": [
+     "neuroid_id",
+     "project",
+     "datetime",
+     "animal",
+     "hemisphere",
+     "region",
+     "subregion",
+     "array",
+     "bank",
+     "electrode",
+     "column",
+     "row",
+     "label"
+    ]
+   }
+  }
+ },
+ "errors": {
+  "groupby_empty": "ValueError",
+  "level_named_as_other_dimension": "ValueError",
+  "multi_groupby_empty": "ValueError"
+ },
+ "operations": {
+  "concat/neuroid": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "a",
+      "a",
+      "b",
+      "b",
+      "c",
+      "c"
+     ]
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     [
+      0,
+      1,
+      0,
+      1,
+      0,
+      1
+     ]
+    ],
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ],
+     [
+      "n3",
+      "n4",
+      "n1",
+      "n2"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ],
+     [
+      "V4",
+      "V4",
+      "IT",
+      "IT"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x1.2492492492492p-2",
+     "0x1.b6db6db6db6dbp-2",
+     "0x0.0p+0",
+     "0x1.2492492492492p-3"
+    ],
+    [
+     "0x1.b6db6db6db6dbp-1",
+     "0x1.0000000000000p+0",
+     "0x1.2492492492492p-1",
+     "0x1.6db6db6db6db7p-1"
+    ],
+    [
+     "0x1.6db6db6db6db7p+0",
+     "0x1.9249249249249p+0",
+     "0x1.2492492492492p+0",
+     "0x1.4924924924925p+0"
+    ],
+    [
+     "0x1.0000000000000p+1",
+     "0x1.1249249249249p+1",
+     "0x1.b6db6db6db6dbp+0",
+     "0x1.db6db6db6db6ep+0"
+    ],
+    [
+     "0x1.4924924924925p+1",
+     "0x1.5b6db6db6db6ep+1",
+     "0x1.2492492492492p+1",
+     "0x1.36db6db6db6dbp+1"
+    ],
+    [
+     "0x1.9249249249249p+1",
+     "0x1.a492492492492p+1",
+     "0x1.6db6db6db6db7p+1",
+     "0x1.8000000000000p+1"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "region"
+    ],
+    "presentation": [
+     "stimulus_id",
+     "repetition"
+    ]
+   }
+  },
+  "concat/presentation": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "c",
+      "c",
+      "a",
+      "a"
+     ]
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     [
+      0,
+      1,
+      0,
+      1
+     ]
+    ],
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ],
+     [
+      "n1",
+      "n2",
+      "n3",
+      "n4"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ],
+     [
+      "IT",
+      "IT",
+      "V4",
+      "V4"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x1.2492492492492p+1",
+     "0x1.36db6db6db6dbp+1",
+     "0x1.4924924924925p+1",
+     "0x1.5b6db6db6db6ep+1"
+    ],
+    [
+     "0x1.6db6db6db6db7p+1",
+     "0x1.8000000000000p+1",
+     "0x1.9249249249249p+1",
+     "0x1.a492492492492p+1"
+    ],
+    [
+     "0x0.0p+0",
+     "0x1.2492492492492p-3",
+     "0x1.2492492492492p-2",
+     "0x1.b6db6db6db6dbp-2"
+    ],
+    [
+     "0x1.2492492492492p-1",
+     "0x1.6db6db6db6db7p-1",
+     "0x1.b6db6db6db6dbp-1",
+     "0x1.0000000000000p+0"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "region"
+    ],
+    "presentation": [
+     "stimulus_id",
+     "repetition"
+    ]
+   }
+  },
+  "concat_neuroid_assemblies/xarray": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "a",
+      "a",
+      "b",
+      "b",
+      "c",
+      "c"
+     ]
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     [
+      0,
+      1,
+      0,
+      1,
+      0,
+      1
+     ]
+    ],
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ],
+     [
+      "n3",
+      "n4",
+      "n1",
+      "n2"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ],
+     [
+      "V4",
+      "V4",
+      "IT",
+      "IT"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x1.2492492492492p-2",
+     "0x1.b6db6db6db6dbp-2",
+     "0x0.0p+0",
+     "0x1.2492492492492p-3"
+    ],
+    [
+     "0x1.b6db6db6db6dbp-1",
+     "0x1.0000000000000p+0",
+     "0x1.2492492492492p-1",
+     "0x1.6db6db6db6db7p-1"
+    ],
+    [
+     "0x1.6db6db6db6db7p+0",
+     "0x1.9249249249249p+0",
+     "0x1.2492492492492p+0",
+     "0x1.4924924924925p+0"
+    ],
+    [
+     "0x1.0000000000000p+1",
+     "0x1.1249249249249p+1",
+     "0x1.b6db6db6db6dbp+0",
+     "0x1.db6db6db6db6ep+0"
+    ],
+    [
+     "0x1.4924924924925p+1",
+     "0x1.5b6db6db6db6ep+1",
+     "0x1.2492492492492p+1",
+     "0x1.36db6db6db6dbp+1"
+    ],
+    [
+     "0x1.9249249249249p+1",
+     "0x1.a492492492492p+1",
+     "0x1.6db6db6db6db7p+1",
+     "0x1.8000000000000p+1"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "region"
+    ],
+    "presentation": [
+     "stimulus_id",
+     "repetition"
+    ]
+   }
+  },
+  "construct/dimension_coordinate_and_coordinate": {
+   "class": "DataAssembly",
+   "coords": [
+    [
+     "x_level_0",
+     [
+      "x"
+     ],
+     [
+      10,
+      20,
+      30
+     ]
+    ],
+    [
+     "label",
+     [
+      "x"
+     ],
+     [
+      "a",
+      "b",
+      "c"
+     ]
+    ]
+   ],
+   "data": [
+    1,
+    2,
+    3
+   ],
+   "dims": [
+    "x"
+   ],
+   "index_names": {
+    "x": [
+     "x_level_0",
+     "label"
+    ]
+   }
+  },
+  "construct/from_assembly": {
+   "class": "BehavioralAssembly",
+   "coords": [
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "a",
+      "a",
+      "b",
+      "b",
+      "c",
+      "c"
+     ]
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     [
+      0,
+      1,
+      0,
+      1,
+      0,
+      1
+     ]
+    ],
+    [
+     "object_name",
+     [
+      "presentation"
+     ],
+     [
+      "x",
+      "x",
+      "y",
+      "y",
+      "x",
+      "x"
+     ]
+    ],
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ],
+     [
+      "n1",
+      "n2",
+      "n3",
+      "n4"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ],
+     [
+      "IT",
+      "IT",
+      "V4",
+      "V4"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x0.0p+0",
+     "0x1.5555555555555p-2",
+     "0x1.5555555555555p-1",
+     "0x1.0000000000000p+0"
+    ],
+    [
+     "0x1.5555555555555p+0",
+     "0x1.aaaaaaaaaaaabp+0",
+     "0x1.0000000000000p+1",
+     "0x1.2aaaaaaaaaaabp+1"
+    ],
+    [
+     "0x1.5555555555555p+1",
+     "0x1.8000000000000p+1",
+     "0x1.aaaaaaaaaaaabp+1",
+     "0x1.d555555555555p+1"
+    ],
+    [
+     "0x1.0000000000000p+2",
+     "0x1.1555555555555p+2",
+     "0x1.2aaaaaaaaaaabp+2",
+     "0x1.4000000000000p+2"
+    ],
+    [
+     "0x1.5555555555555p+2",
+     "0x1.6aaaaaaaaaaabp+2",
+     "0x1.8000000000000p+2",
+     "0x1.9555555555555p+2"
+    ],
+    [
+     "0x1.aaaaaaaaaaaabp+2",
+     "0x1.c000000000000p+2",
+     "0x1.d555555555555p+2",
+     "0x1.eaaaaaaaaaaabp+2"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "region"
+    ],
+    "presentation": [
+     "stimulus_id",
+     "repetition",
+     "object_name"
+    ]
+   }
+  },
+  "construct/one_coordinate": {
+   "class": "DataAssembly",
+   "coords": [
+    [
+     "x",
+     [
+      "x"
+     ],
+     [
+      10,
+      20,
+      30
+     ]
+    ]
+   ],
+   "data": [
+    1,
+    2,
+    3
+   ],
+   "dims": [
+    "x"
+   ],
+   "index_names": {
+    "x": [
+     "x"
+    ]
+   }
+  },
+  "construct/one_level_multiindex": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "s1",
+      "s2"
+     ]
+    ],
+    [
+     "neuroid",
+     [
+      "neuroid"
+     ],
+     [
+      "n1"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x1.0000000000000p+0"
+    ],
+    [
+     "0x1.0000000000000p+0"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid"
+    ],
+    "presentation": [
+     "stimulus_id"
+    ]
+   }
+  },
+  "construct/scalar_coordinate": {
+   "class": "DataAssembly",
+   "coords": [
+    [
+     "x",
+     [
+      "x"
+     ],
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     "model",
+     [],
+     "m"
+    ]
+   ],
+   "data": [
+    "0x1.0000000000000p+0",
+    "0x1.0000000000000p+1"
+   ],
+   "dims": [
+    "x"
+   ],
+   "index_names": {
+    "x": [
+     "x"
+    ]
+   }
+  },
+  "construct/text_one_coordinate": {
+   "class": "DataAssembly",
+   "coords": [
+    [
+     "presentation",
+     [
+      "presentation"
+     ],
+     [
+      "s1",
+      "s2"
+     ]
+    ]
+   ],
+   "data": [
+    "0x1.0000000000000p+0",
+    "0x1.0000000000000p+1"
+   ],
+   "dims": [
+    "presentation"
+   ],
+   "index_names": {
+    "presentation": [
+     "presentation"
+    ]
+   }
+  },
+  "construct/two_multiindexes": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "a",
+      "a",
+      "b",
+      "b",
+      "c",
+      "c"
+     ]
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     [
+      0,
+      1,
+      0,
+      1,
+      0,
+      1
+     ]
+    ],
+    [
+     "object_name",
+     [
+      "presentation"
+     ],
+     [
+      "x",
+      "x",
+      "y",
+      "y",
+      "x",
+      "x"
+     ]
+    ],
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ],
+     [
+      "n1",
+      "n2",
+      "n3",
+      "n4"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ],
+     [
+      "IT",
+      "IT",
+      "V4",
+      "V4"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x0.0p+0",
+     "0x1.5555555555555p-2",
+     "0x1.5555555555555p-1",
+     "0x1.0000000000000p+0"
+    ],
+    [
+     "0x1.5555555555555p+0",
+     "0x1.aaaaaaaaaaaabp+0",
+     "0x1.0000000000000p+1",
+     "0x1.2aaaaaaaaaaabp+1"
+    ],
+    [
+     "0x1.5555555555555p+1",
+     "0x1.8000000000000p+1",
+     "0x1.aaaaaaaaaaaabp+1",
+     "0x1.d555555555555p+1"
+    ],
+    [
+     "0x1.0000000000000p+2",
+     "0x1.1555555555555p+2",
+     "0x1.2aaaaaaaaaaabp+2",
+     "0x1.4000000000000p+2"
+    ],
+    [
+     "0x1.5555555555555p+2",
+     "0x1.6aaaaaaaaaaabp+2",
+     "0x1.8000000000000p+2",
+     "0x1.9555555555555p+2"
+    ],
+    [
+     "0x1.aaaaaaaaaaaabp+2",
+     "0x1.c000000000000p+2",
+     "0x1.d555555555555p+2",
+     "0x1.eaaaaaaaaaaabp+2"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "region"
+    ],
+    "presentation": [
+     "stimulus_id",
+     "repetition",
+     "object_name"
+    ]
+   }
+  },
+  "edge/empty_selection": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     []
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     []
+    ],
+    [
+     "object_name",
+     [
+      "presentation"
+     ],
+     []
+    ],
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ],
+     [
+      "n1",
+      "n2",
+      "n3",
+      "n4"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ],
+     [
+      "IT",
+      "IT",
+      "V4",
+      "V4"
+     ]
+    ]
+   ],
+   "data": [],
+   "dims": [
+    "presentation",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "region"
+    ],
+    "presentation": [
+     "stimulus_id",
+     "repetition",
+     "object_name"
+    ]
+   }
+  },
+  "edge/level_named_as_own_dimension": {
+   "class": "DataAssembly",
+   "coords": [
+    [
+     "x_level_0",
+     [
+      "x"
+     ],
+     [
+      1,
+      2
+     ]
+    ],
+    [
+     "y",
+     [
+      "x"
+     ],
+     [
+      3,
+      4
+     ]
+    ]
+   ],
+   "data": [
+    1,
+    2
+   ],
+   "dims": [
+    "x"
+   ],
+   "index_names": {
+    "x": [
+     "x_level_0",
+     "y"
+    ]
+   }
+  },
+  "edge/repeated_value_sel": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     "object_name",
+     [
+      "presentation"
+     ],
+     [
+      "y",
+      "y"
+     ]
+    ],
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ],
+     [
+      "n1",
+      "n2",
+      "n3",
+      "n4"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ],
+     [
+      "IT",
+      "IT",
+      "V4",
+      "V4"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x1.5555555555555p+1",
+     "0x1.8000000000000p+1",
+     "0x1.aaaaaaaaaaaabp+1",
+     "0x1.d555555555555p+1"
+    ],
+    [
+     "0x1.0000000000000p+2",
+     "0x1.1555555555555p+2",
+     "0x1.2aaaaaaaaaaabp+2",
+     "0x1.4000000000000p+2"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "region"
+    ],
+    "presentation": [
+     "repetition",
+     "object_name"
+    ]
+   }
+  },
+  "groupby/level_mean": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "a",
+      "a",
+      "b",
+      "b",
+      "c",
+      "c"
+     ]
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     [
+      0,
+      1,
+      0,
+      1,
+      0,
+      1
+     ]
+    ],
+    [
+     "object_name",
+     [
+      "presentation"
+     ],
+     [
+      "x",
+      "x",
+      "y",
+      "y",
+      "x",
+      "x"
+     ]
+    ],
+    [
+     "region",
+     [
+      "region"
+     ],
+     [
+      "IT",
+      "V4"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x1.5555555555555p-3",
+     "0x1.aaaaaaaaaaaaap-1"
+    ],
+    [
+     "0x1.8000000000000p+0",
+     "0x1.1555555555556p+1"
+    ],
+    [
+     "0x1.6aaaaaaaaaaaap+1",
+     "0x1.c000000000000p+1"
+    ],
+    [
+     "0x1.0aaaaaaaaaaaap+2",
+     "0x1.3555555555556p+2"
+    ],
+    [
+     "0x1.6000000000000p+2",
+     "0x1.8aaaaaaaaaaaap+2"
+    ],
+    [
+     "0x1.b555555555556p+2",
+     "0x1.e000000000000p+2"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "region"
+   ],
+   "index_names": {
+    "presentation": [
+     "stimulus_id",
+     "repetition",
+     "object_name"
+    ],
+    "region": [
+     "region"
+    ]
+   }
+  },
+  "groupby/level_one_group": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "a",
+      "a",
+      "b",
+      "b",
+      "c",
+      "c"
+     ]
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     [
+      0,
+      1,
+      0,
+      1,
+      0,
+      1
+     ]
+    ],
+    [
+     "object_name",
+     [
+      "presentation"
+     ],
+     [
+      "x",
+      "x",
+      "y",
+      "y",
+      "x",
+      "x"
+     ]
+    ],
+    [
+     "region",
+     [
+      "region"
+     ],
+     [
+      "IT"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x1.5555555555555p-3"
+    ],
+    [
+     "0x1.8000000000000p+0"
+    ],
+    [
+     "0x1.6aaaaaaaaaaaap+1"
+    ],
+    [
+     "0x1.0aaaaaaaaaaaap+2"
+    ],
+    [
+     "0x1.6000000000000p+2"
+    ],
+    [
+     "0x1.b555555555556p+2"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "region"
+   ],
+   "index_names": {
+    "presentation": [
+     "stimulus_id",
+     "repetition",
+     "object_name"
+    ],
+    "region": [
+     "region"
+    ]
+   }
+  },
+  "isel/list": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "a",
+      "b",
+      "c"
+     ]
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     [
+      0,
+      0,
+      0
+     ]
+    ],
+    [
+     "object_name",
+     [
+      "presentation"
+     ],
+     [
+      "x",
+      "y",
+      "x"
+     ]
+    ],
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ],
+     [
+      "n1",
+      "n2",
+      "n3",
+      "n4"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ],
+     [
+      "IT",
+      "IT",
+      "V4",
+      "V4"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x0.0p+0",
+     "0x1.5555555555555p-2",
+     "0x1.5555555555555p-1",
+     "0x1.0000000000000p+0"
+    ],
+    [
+     "0x1.5555555555555p+1",
+     "0x1.8000000000000p+1",
+     "0x1.aaaaaaaaaaaabp+1",
+     "0x1.d555555555555p+1"
+    ],
+    [
+     "0x1.5555555555555p+2",
+     "0x1.6aaaaaaaaaaabp+2",
+     "0x1.8000000000000p+2",
+     "0x1.9555555555555p+2"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "region"
+    ],
+    "presentation": [
+     "stimulus_id",
+     "repetition",
+     "object_name"
+    ]
+   }
+  },
+  "isel/scalar": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "a",
+      "a",
+      "b",
+      "b",
+      "c",
+      "c"
+     ]
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     [
+      0,
+      1,
+      0,
+      1,
+      0,
+      1
+     ]
+    ],
+    [
+     "object_name",
+     [
+      "presentation"
+     ],
+     [
+      "x",
+      "x",
+      "y",
+      "y",
+      "x",
+      "x"
+     ]
+    ],
+    [
+     "neuroid",
+     [],
+     [
+      "n2",
+      "IT"
+     ]
+    ]
+   ],
+   "data": [
+    "0x1.5555555555555p-2",
+    "0x1.aaaaaaaaaaaabp+0",
+    "0x1.8000000000000p+1",
+    "0x1.1555555555555p+2",
+    "0x1.6aaaaaaaaaaabp+2",
+    "0x1.c000000000000p+2"
+   ],
+   "dims": [
+    "presentation"
+   ],
+   "index_names": {
+    "presentation": [
+     "stimulus_id",
+     "repetition",
+     "object_name"
+    ]
+   }
+  },
+  "merge_data_arrays/neuroid_halves": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ],
+     [
+      "n1",
+      "n2",
+      "n3",
+      "n4"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ],
+     [
+      "IT",
+      "IT",
+      "V4",
+      "V4"
+     ]
+    ],
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "a",
+      "a",
+      "b",
+      "b",
+      "c",
+      "c"
+     ]
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     [
+      0,
+      1,
+      0,
+      1,
+      0,
+      1
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x0.0p+0",
+     "0x1.2492492492492p-3",
+     "0x1.2492492492492p-2",
+     "0x1.b6db6db6db6dbp-2"
+    ],
+    [
+     "0x1.2492492492492p-1",
+     "0x1.6db6db6db6db7p-1",
+     "0x1.b6db6db6db6dbp-1",
+     "0x1.0000000000000p+0"
+    ],
+    [
+     "0x1.2492492492492p+0",
+     "0x1.4924924924925p+0",
+     "0x1.6db6db6db6db7p+0",
+     "0x1.9249249249249p+0"
+    ],
+    [
+     "0x1.b6db6db6db6dbp+0",
+     "0x1.db6db6db6db6ep+0",
+     "0x1.0000000000000p+1",
+     "0x1.1249249249249p+1"
+    ],
+    [
+     "0x1.2492492492492p+1",
+     "0x1.36db6db6db6dbp+1",
+     "0x1.4924924924925p+1",
+     "0x1.5b6db6db6db6ep+1"
+    ],
+    [
+     "0x1.6db6db6db6db7p+1",
+     "0x1.8000000000000p+1",
+     "0x1.9249249249249p+1",
+     "0x1.a492492492492p+1"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "region"
+    ],
+    "presentation": [
+     "stimulus_id",
+     "repetition"
+    ]
+   }
+  },
+  "multi_dim_apply/mean": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "a",
+      "a",
+      "b",
+      "b",
+      "c",
+      "c"
+     ]
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     [
+      0,
+      1,
+      0,
+      1,
+      0,
+      1
+     ]
+    ],
+    [
+     "object_name",
+     [
+      "presentation"
+     ],
+     [
+      "x",
+      "x",
+      "y",
+      "y",
+      "x",
+      "x"
+     ]
+    ],
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ],
+     [
+      "n1",
+      "n2",
+      "n3",
+      "n4"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ],
+     [
+      "IT",
+      "IT",
+      "V4",
+      "V4"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x1.aaaaaaaaaaaabp-1",
+     "0x0.0p+0",
+     "0x1.8000000000000p+0",
+     "0x0.0p+0"
+    ],
+    [
+     "0x0.0p+0",
+     "0x1.aaaaaaaaaaaabp-1",
+     "0x0.0p+0",
+     "0x1.8000000000000p+0"
+    ],
+    [
+     "0x1.c000000000000p+1",
+     "0x0.0p+0",
+     "0x1.0aaaaaaaaaaabp+2",
+     "0x0.0p+0"
+    ],
+    [
+     "0x0.0p+0",
+     "0x1.c000000000000p+1",
+     "0x0.0p+0",
+     "0x1.0aaaaaaaaaaabp+2"
+    ],
+    [
+     "0x1.8aaaaaaaaaaaap+2",
+     "0x0.0p+0",
+     "0x1.b555555555556p+2",
+     "0x0.0p+0"
+    ],
+    [
+     "0x0.0p+0",
+     "0x1.8aaaaaaaaaaaap+2",
+     "0x0.0p+0",
+     "0x1.b555555555556p+2"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "region"
+    ],
+    "presentation": [
+     "stimulus_id",
+     "repetition",
+     "object_name"
+    ]
+   }
+  },
+  "multi_groupby/one_coordinate_mean": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ],
+     [
+      "n1",
+      "n2",
+      "n3",
+      "n4"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ],
+     [
+      "IT",
+      "IT",
+      "V4",
+      "V4"
+     ]
+    ],
+    [
+     "stimulus_id",
+     [
+      "stimulus_id"
+     ],
+     [
+      "a",
+      "b",
+      "c"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x1.5555555555555p-1",
+     "0x1.0000000000000p+0",
+     "0x1.5555555555555p+0",
+     "0x1.aaaaaaaaaaaabp+0"
+    ],
+    [
+     "0x1.aaaaaaaaaaaaap+1",
+     "0x1.d555555555555p+1",
+     "0x1.0000000000000p+2",
+     "0x1.1555555555555p+2"
+    ],
+    [
+     "0x1.8000000000000p+2",
+     "0x1.9555555555556p+2",
+     "0x1.aaaaaaaaaaaaap+2",
+     "0x1.c000000000000p+2"
+    ]
+   ],
+   "dims": [
+    "stimulus_id",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "region"
+    ],
+    "stimulus_id": [
+     "stimulus_id"
+    ]
+   }
+  },
+  "multi_groupby/two_coordinates_mean": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ],
+     [
+      "n1",
+      "n2",
+      "n3",
+      "n4"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ],
+     [
+      "IT",
+      "IT",
+      "V4",
+      "V4"
+     ]
+    ],
+    [
+     "object_name",
+     [
+      "presentation"
+     ],
+     [
+      "x",
+      "x",
+      "y"
+     ]
+    ],
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "a",
+      "c",
+      "b"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x1.5555555555555p-1",
+     "0x1.0000000000000p+0",
+     "0x1.5555555555555p+0",
+     "0x1.aaaaaaaaaaaabp+0"
+    ],
+    [
+     "0x1.8000000000000p+2",
+     "0x1.9555555555556p+2",
+     "0x1.aaaaaaaaaaaaap+2",
+     "0x1.c000000000000p+2"
+    ],
+    [
+     "0x1.aaaaaaaaaaaaap+1",
+     "0x1.d555555555555p+1",
+     "0x1.0000000000000p+2",
+     "0x1.1555555555555p+2"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "region"
+    ],
+    "presentation": [
+     "object_name",
+     "stimulus_id"
+    ]
+   }
+  },
+  "multisel/level_three_levels": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     "object_name",
+     [
+      "presentation"
+     ],
+     [
+      "x",
+      "x"
+     ]
+    ],
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ],
+     [
+      "n1",
+      "n2",
+      "n3",
+      "n4"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ],
+     [
+      "IT",
+      "IT",
+      "V4",
+      "V4"
+     ]
+    ],
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "a",
+      "a"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x0.0p+0",
+     "0x1.5555555555555p-2",
+     "0x1.5555555555555p-1",
+     "0x1.0000000000000p+0"
+    ],
+    [
+     "0x1.5555555555555p+0",
+     "0x1.aaaaaaaaaaaabp+0",
+     "0x1.0000000000000p+1",
+     "0x1.2aaaaaaaaaaabp+1"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "region"
+    ],
+    "presentation": [
+     "repetition",
+     "object_name"
+    ]
+   }
+  },
+  "multisel/level_two_levels": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "a",
+      "a",
+      "b",
+      "b",
+      "c",
+      "c"
+     ]
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     [
+      0,
+      1,
+      0,
+      1,
+      0,
+      1
+     ]
+    ],
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ],
+     [
+      "n1",
+      "n2"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ],
+     [
+      "IT",
+      "IT"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x0.0p+0",
+     "0x1.2492492492492p-3"
+    ],
+    [
+     "0x1.2492492492492p-1",
+     "0x1.6db6db6db6db7p-1"
+    ],
+    [
+     "0x1.2492492492492p+0",
+     "0x1.4924924924925p+0"
+    ],
+    [
+     "0x1.b6db6db6db6dbp+0",
+     "0x1.db6db6db6db6ep+0"
+    ],
+    [
+     "0x1.2492492492492p+1",
+     "0x1.36db6db6db6dbp+1"
+    ],
+    [
+     "0x1.6db6db6db6db7p+1",
+     "0x1.8000000000000p+1"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "region"
+    ],
+    "presentation": [
+     "stimulus_id",
+     "repetition"
+    ]
+   }
+  },
+  "multisel/two_dimensions": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     "object_name",
+     [
+      "presentation"
+     ],
+     [
+      "y",
+      "y"
+     ]
+    ],
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ],
+     [
+      "n3",
+      "n4"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ],
+     [
+      "V4",
+      "V4"
+     ]
+    ],
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "b",
+      "b"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x1.aaaaaaaaaaaabp+1",
+     "0x1.d555555555555p+1"
+    ],
+    [
+     "0x1.2aaaaaaaaaaabp+2",
+     "0x1.4000000000000p+2"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "region"
+    ],
+    "presentation": [
+     "repetition",
+     "object_name"
+    ]
+   }
+  },
+  "repeat_over_time_bins/two_bins": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "a",
+      "a",
+      "b",
+      "b",
+      "c",
+      "c"
+     ]
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     [
+      0,
+      1,
+      0,
+      1,
+      0,
+      1
+     ]
+    ],
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ],
+     [
+      "n1",
+      "n2",
+      "n3",
+      "n4"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ],
+     [
+      "IT",
+      "IT",
+      "V4",
+      "V4"
+     ]
+    ],
+    [
+     "time_bin_start",
+     [
+      "time_bin"
+     ],
+     [
+      70,
+      170
+     ]
+    ],
+    [
+     "time_bin_end",
+     [
+      "time_bin"
+     ],
+     [
+      170,
+      270
+     ]
+    ]
+   ],
+   "data": [
+    [
+     [
+      "0x0.0p+0",
+      "0x1.2492492492492p-3",
+      "0x1.2492492492492p-2",
+      "0x1.b6db6db6db6dbp-2"
+     ],
+     [
+      "0x1.2492492492492p-1",
+      "0x1.6db6db6db6db7p-1",
+      "0x1.b6db6db6db6dbp-1",
+      "0x1.0000000000000p+0"
+     ],
+     [
+      "0x1.2492492492492p+0",
+      "0x1.4924924924925p+0",
+      "0x1.6db6db6db6db7p+0",
+      "0x1.9249249249249p+0"
+     ],
+     [
+      "0x1.b6db6db6db6dbp+0",
+      "0x1.db6db6db6db6ep+0",
+      "0x1.0000000000000p+1",
+      "0x1.1249249249249p+1"
+     ],
+     [
+      "0x1.2492492492492p+1",
+      "0x1.36db6db6db6dbp+1",
+      "0x1.4924924924925p+1",
+      "0x1.5b6db6db6db6ep+1"
+     ],
+     [
+      "0x1.6db6db6db6db7p+1",
+      "0x1.8000000000000p+1",
+      "0x1.9249249249249p+1",
+      "0x1.a492492492492p+1"
+     ]
+    ],
+    [
+     [
+      "0x0.0p+0",
+      "0x1.2492492492492p-3",
+      "0x1.2492492492492p-2",
+      "0x1.b6db6db6db6dbp-2"
+     ],
+     [
+      "0x1.2492492492492p-1",
+      "0x1.6db6db6db6db7p-1",
+      "0x1.b6db6db6db6dbp-1",
+      "0x1.0000000000000p+0"
+     ],
+     [
+      "0x1.2492492492492p+0",
+      "0x1.4924924924925p+0",
+      "0x1.6db6db6db6db7p+0",
+      "0x1.9249249249249p+0"
+     ],
+     [
+      "0x1.b6db6db6db6dbp+0",
+      "0x1.db6db6db6db6ep+0",
+      "0x1.0000000000000p+1",
+      "0x1.1249249249249p+1"
+     ],
+     [
+      "0x1.2492492492492p+1",
+      "0x1.36db6db6db6dbp+1",
+      "0x1.4924924924925p+1",
+      "0x1.5b6db6db6db6ep+1"
+     ],
+     [
+      "0x1.6db6db6db6db7p+1",
+      "0x1.8000000000000p+1",
+      "0x1.9249249249249p+1",
+      "0x1.a492492492492p+1"
+     ]
+    ]
+   ],
+   "dims": [
+    "time_bin",
+    "presentation",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "region"
+    ],
+    "presentation": [
+     "stimulus_id",
+     "repetition"
+    ],
+    "time_bin": [
+     "time_bin_start",
+     "time_bin_end"
+    ]
+   }
+  },
+  "repeated_dimension/construct": {
+   "class": "DataAssembly",
+   "coords": [
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "a",
+      "b",
+      "c"
+     ]
+    ],
+    [
+     "object_name",
+     [
+      "presentation"
+     ],
+     [
+      "x",
+      "y",
+      "x"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x0.0p+0",
+     "0x1.c71c71c71c71cp-4",
+     "0x1.c71c71c71c71cp-3"
+    ],
+    [
+     "0x1.5555555555555p-2",
+     "0x1.c71c71c71c71cp-2",
+     "0x1.1c71c71c71c72p-1"
+    ],
+    [
+     "0x1.5555555555555p-1",
+     "0x1.8e38e38e38e39p-1",
+     "0x1.c71c71c71c71cp-1"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "presentation"
+   ],
+   "index_names": {
+    "presentation": [
+     "stimulus_id",
+     "object_name"
+    ]
+   }
+  },
+  "repeated_dimension/subset": {
+   "class": "DataAssembly",
+   "coords": [
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "a",
+      "c"
+     ]
+    ],
+    [
+     "object_name",
+     [
+      "presentation"
+     ],
+     [
+      "x",
+      "x"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x0.0p+0",
+     "0x1.c71c71c71c71cp-3"
+    ],
+    [
+     "0x1.5555555555555p-1",
+     "0x1.c71c71c71c71cp-1"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "presentation"
+   ],
+   "index_names": {
+    "presentation": [
+     "stimulus_id",
+     "object_name"
+    ]
+   }
+  },
+  "reset_then_set/presentation": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ],
+     [
+      "n1",
+      "n2",
+      "n3",
+      "n4"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ],
+     [
+      "IT",
+      "IT",
+      "V4",
+      "V4"
+     ]
+    ],
+    [
+     "object_name",
+     [
+      "presentation"
+     ],
+     [
+      "x",
+      "x",
+      "y",
+      "y",
+      "x",
+      "x"
+     ]
+    ],
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "a",
+      "a",
+      "b",
+      "b",
+      "c",
+      "c"
+     ]
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     [
+      0,
+      1,
+      0,
+      1,
+      0,
+      1
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x0.0p+0",
+     "0x1.5555555555555p-2",
+     "0x1.5555555555555p-1",
+     "0x1.0000000000000p+0"
+    ],
+    [
+     "0x1.5555555555555p+0",
+     "0x1.aaaaaaaaaaaabp+0",
+     "0x1.0000000000000p+1",
+     "0x1.2aaaaaaaaaaabp+1"
+    ],
+    [
+     "0x1.5555555555555p+1",
+     "0x1.8000000000000p+1",
+     "0x1.aaaaaaaaaaaabp+1",
+     "0x1.d555555555555p+1"
+    ],
+    [
+     "0x1.0000000000000p+2",
+     "0x1.1555555555555p+2",
+     "0x1.2aaaaaaaaaaabp+2",
+     "0x1.4000000000000p+2"
+    ],
+    [
+     "0x1.5555555555555p+2",
+     "0x1.6aaaaaaaaaaabp+2",
+     "0x1.8000000000000p+2",
+     "0x1.9555555555555p+2"
+    ],
+    [
+     "0x1.aaaaaaaaaaaabp+2",
+     "0x1.c000000000000p+2",
+     "0x1.d555555555555p+2",
+     "0x1.eaaaaaaaaaaabp+2"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "region"
+    ],
+    "presentation": [
+     "object_name",
+     "stimulus_id",
+     "repetition"
+    ]
+   }
+  },
+  "sel/dimension_coordinate": {
+   "class": "DataAssembly",
+   "coords": [
+    [
+     "x",
+     [],
+     20
+    ]
+   ],
+   "data": "0x1.0000000000000p+1",
+   "dims": [],
+   "index_names": {}
+  },
+  "sel/level_three_levels": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     "object_name",
+     [
+      "presentation"
+     ],
+     [
+      "x",
+      "x"
+     ]
+    ],
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ],
+     [
+      "n1",
+      "n2",
+      "n3",
+      "n4"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ],
+     [
+      "IT",
+      "IT",
+      "V4",
+      "V4"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x0.0p+0",
+     "0x1.5555555555555p-2",
+     "0x1.5555555555555p-1",
+     "0x1.0000000000000p+0"
+    ],
+    [
+     "0x1.5555555555555p+0",
+     "0x1.aaaaaaaaaaaabp+0",
+     "0x1.0000000000000p+1",
+     "0x1.2aaaaaaaaaaabp+1"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "region"
+    ],
+    "presentation": [
+     "repetition",
+     "object_name"
+    ]
+   }
+  },
+  "sel/level_two_levels": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "a",
+      "a",
+      "b",
+      "b",
+      "c",
+      "c"
+     ]
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     [
+      0,
+      1,
+      0,
+      1,
+      0,
+      1
+     ]
+    ],
+    [
+     "neuroid_id",
+     [
+      "neuroid_id"
+     ],
+     [
+      "n1",
+      "n2"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x0.0p+0",
+     "0x1.2492492492492p-3"
+    ],
+    [
+     "0x1.2492492492492p-1",
+     "0x1.6db6db6db6db7p-1"
+    ],
+    [
+     "0x1.2492492492492p+0",
+     "0x1.4924924924925p+0"
+    ],
+    [
+     "0x1.b6db6db6db6dbp+0",
+     "0x1.db6db6db6db6ep+0"
+    ],
+    [
+     "0x1.2492492492492p+1",
+     "0x1.36db6db6db6dbp+1"
+    ],
+    [
+     "0x1.6db6db6db6db7p+1",
+     "0x1.8000000000000p+1"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "neuroid_id"
+   ],
+   "index_names": {
+    "neuroid_id": [
+     "neuroid_id"
+    ],
+    "presentation": [
+     "stimulus_id",
+     "repetition"
+    ]
+   }
+  },
+  "sel/two_levels_of_three": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "object_name",
+     [
+      "object_name"
+     ],
+     [
+      "x"
+     ]
+    ],
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ],
+     [
+      "n1",
+      "n2",
+      "n3",
+      "n4"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ],
+     [
+      "IT",
+      "IT",
+      "V4",
+      "V4"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x0.0p+0",
+     "0x1.5555555555555p-2",
+     "0x1.5555555555555p-1",
+     "0x1.0000000000000p+0"
+    ]
+   ],
+   "dims": [
+    "object_name",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "region"
+    ],
+    "object_name": [
+     "object_name"
+    ]
+   }
+  },
+  "subset/one_level": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "a",
+      "a",
+      "b",
+      "b",
+      "c",
+      "c"
+     ]
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     [
+      0,
+      1,
+      0,
+      1,
+      0,
+      1
+     ]
+    ],
+    [
+     "object_name",
+     [
+      "presentation"
+     ],
+     [
+      "x",
+      "x",
+      "y",
+      "y",
+      "x",
+      "x"
+     ]
+    ],
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ],
+     [
+      "n4"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ],
+     [
+      "V4"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x1.0000000000000p+0"
+    ],
+    [
+     "0x1.2aaaaaaaaaaabp+1"
+    ],
+    [
+     "0x1.d555555555555p+1"
+    ],
+    [
+     "0x1.4000000000000p+2"
+    ],
+    [
+     "0x1.9555555555555p+2"
+    ],
+    [
+     "0x1.eaaaaaaaaaaabp+2"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "region"
+    ],
+    "presentation": [
+     "stimulus_id",
+     "repetition",
+     "object_name"
+    ]
+   }
+  },
+  "subset/two_dimensions": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "a",
+      "c"
+     ]
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     [
+      0,
+      0
+     ]
+    ],
+    [
+     "object_name",
+     [
+      "presentation"
+     ],
+     [
+      "x",
+      "x"
+     ]
+    ],
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ],
+     [
+      "n4"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ],
+     [
+      "V4"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x1.0000000000000p+0"
+    ],
+    [
+     "0x1.9555555555555p+2"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid_id",
+     "region"
+    ],
+    "presentation": [
+     "stimulus_id",
+     "repetition",
+     "object_name"
+    ]
+   }
+  }
+ },
+ "round_trip": {
+  "index_and_coordinate_dimension": {
+   "attrs": [
+    "stimulus_set",
+    "stimulus_set_identifier"
+   ],
+   "file": [
+    [
+     "x_level_0",
+     [
+      "x"
+     ]
+    ],
+    [
+     "label",
+     [
+      "x"
+     ]
+    ],
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ]
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ]
+    ],
+    [
+     "data",
+     [
+      "presentation",
+      "x"
+     ]
+    ]
+   ],
+   "loaded": {
+    "class": "DataAssembly",
+    "coords": [
+     [
+      "stimulus_id",
+      [
+       "presentation"
+      ],
+      [
+       "a",
+       "b"
+      ]
+     ],
+     [
+      "repetition",
+      [
+       "presentation"
+      ],
+      [
+       0,
+       0
+      ]
+     ],
+     [
+      "filename",
+      [
+       "presentation"
+      ],
+      [
+       "a.png",
+       "b.png"
+      ]
+     ],
+     [
+      "object_name",
+      [
+       "presentation"
+      ],
+      [
+       "x",
+       "y"
+      ]
+     ],
+     [
+      "size_degrees",
+      [
+       "presentation"
+      ],
+      [
+       8,
+       8
+      ]
+     ],
+     [
+      "x_level_0",
+      [
+       "x"
+      ],
+      [
+       10,
+       20
+      ]
+     ],
+     [
+      "label",
+      [
+       "x"
+      ],
+      [
+       "p",
+       "q"
+      ]
+     ]
+    ],
+    "data": [
+     [
+      "0x1.0000000000000p+0",
+      "0x1.0000000000000p+1"
+     ],
+     [
+      "0x1.8000000000000p+1",
+      "0x1.0000000000000p+2"
+     ]
+    ],
+    "dims": [
+     "presentation",
+     "x"
+    ],
+    "index_names": {
+     "presentation": [
+      "stimulus_id",
+      "repetition",
+      "filename",
+      "object_name",
+      "size_degrees"
+     ],
+     "x": [
+      "x_level_0",
+      "label"
+     ]
+    }
+   }
+  },
+  "neuroid_merge_loader": {
+   "attrs": [
+    "stimulus_set",
+    "stimulus_set_identifier"
+   ],
+   "file": [
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ]
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ]
+    ],
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ]
+    ],
+    [
+     "data",
+     [
+      "presentation",
+      "neuroid"
+     ]
+    ]
+   ],
+   "loaded": {
+    "class": "NeuroidAssembly",
+    "coords": [
+     [
+      "stimulus_id",
+      [
+       "presentation"
+      ],
+      [
+       "a",
+       "b",
+       "c"
+      ]
+     ],
+     [
+      "repetition",
+      [
+       "presentation"
+      ],
+      [
+       0,
+       0,
+       0
+      ]
+     ],
+     [
+      "filename",
+      [
+       "presentation"
+      ],
+      [
+       "a.png",
+       "b.png",
+       "c.png"
+      ]
+     ],
+     [
+      "object_name",
+      [
+       "presentation"
+      ],
+      [
+       "x",
+       "y",
+       "x"
+      ]
+     ],
+     [
+      "size_degrees",
+      [
+       "presentation"
+      ],
+      [
+       8,
+       8,
+       4
+      ]
+     ],
+     [
+      "neuroid_id",
+      [
+       "neuroid"
+      ],
+      [
+       "n1",
+       "n2",
+       "n3",
+       "n4"
+      ]
+     ],
+     [
+      "region",
+      [
+       "neuroid"
+      ],
+      [
+       "IT",
+       "IT",
+       "V4",
+       "V4"
+      ]
+     ]
+    ],
+    "data": [
+     [
+      "0x0.0p+0",
+      "0x1.2492492492492p-3",
+      "0x1.2492492492492p-2",
+      "0x1.b6db6db6db6dbp-2"
+     ],
+     [
+      "0x1.2492492492492p+0",
+      "0x1.4924924924925p+0",
+      "0x1.6db6db6db6db7p+0",
+      "0x1.9249249249249p+0"
+     ],
+     [
+      "0x1.2492492492492p+1",
+      "0x1.36db6db6db6dbp+1",
+      "0x1.4924924924925p+1",
+      "0x1.5b6db6db6db6ep+1"
+     ]
+    ],
+    "dims": [
+     "presentation",
+     "neuroid"
+    ],
+    "index_names": {
+     "neuroid": [
+      "neuroid_id",
+      "region"
+     ],
+     "presentation": [
+      "stimulus_id",
+      "repetition",
+      "filename",
+      "object_name",
+      "size_degrees"
+     ]
+    }
+   }
+  },
+  "one_index_dimension": {
+   "attrs": [
+    "stimulus_set",
+    "stimulus_set_identifier"
+   ],
+   "file": [
+    [
+     "x_",
+     [
+      "x"
+     ]
+    ],
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ]
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ]
+    ],
+    [
+     "data",
+     [
+      "presentation",
+      "x"
+     ]
+    ]
+   ],
+   "loaded": {
+    "class": "DataAssembly",
+    "coords": [
+     [
+      "stimulus_id",
+      [
+       "presentation"
+      ],
+      [
+       "a",
+       "b"
+      ]
+     ],
+     [
+      "repetition",
+      [
+       "presentation"
+      ],
+      [
+       0,
+       0
+      ]
+     ],
+     [
+      "filename",
+      [
+       "presentation"
+      ],
+      [
+       "a.png",
+       "b.png"
+      ]
+     ],
+     [
+      "object_name",
+      [
+       "presentation"
+      ],
+      [
+       "x",
+       "y"
+      ]
+     ],
+     [
+      "size_degrees",
+      [
+       "presentation"
+      ],
+      [
+       8,
+       8
+      ]
+     ],
+     [
+      "x",
+      [
+       "x"
+      ],
+      [
+       10,
+       20
+      ]
+     ]
+    ],
+    "data": [
+     [
+      "0x1.0000000000000p+0",
+      "0x1.0000000000000p+1"
+     ],
+     [
+      "0x1.8000000000000p+1",
+      "0x1.0000000000000p+2"
+     ]
+    ],
+    "dims": [
+     "presentation",
+     "x"
+    ],
+    "index_names": {
+     "presentation": [
+      "stimulus_id",
+      "repetition",
+      "filename",
+      "object_name",
+      "size_degrees"
+     ],
+     "x": [
+      "x"
+     ]
+    }
+   }
+  },
+  "property_reference_loader": {
+   "attrs": [
+    "stimulus_set",
+    "stimulus_set_identifier"
+   ],
+   "file": [
+    [
+     "neuroid_id",
+     [
+      "neuroid"
+     ]
+    ],
+    [
+     "region",
+     [
+      "neuroid"
+     ]
+    ],
+    [
+     "data",
+     [
+      "neuroid"
+     ]
+    ]
+   ],
+   "loaded": {
+    "class": "PropertyAssembly",
+    "coords": [
+     [
+      "neuroid_id",
+      [
+       "neuroid"
+      ],
+      [
+       "n1",
+       "n2",
+       "n3"
+      ]
+     ],
+     [
+      "region",
+      [
+       "neuroid"
+      ],
+      [
+       "V1",
+       "V1",
+       "V2"
+      ]
+     ]
+    ],
+    "data": [
+     "0x1.0000000000000p-1",
+     "0x1.0000000000000p-2",
+     "0x1.8000000000000p-1"
+    ],
+    "dims": [
+     "neuroid"
+    ],
+    "index_names": {
+     "neuroid": [
+      "neuroid_id",
+      "region"
+     ]
+    }
+   }
+  },
+  "spikes_group_loader": {
+   "attrs": [
+    "stimulus_set",
+    "stimulus_set_identifier",
+    "trials"
+   ],
+   "file": [
+    [
+     "stimulus_id",
+     [
+      "event"
+     ]
+    ],
+    [
+     "neuroid_id",
+     [
+      "event"
+     ]
+    ],
+    [
+     "data",
+     [
+      "event"
+     ]
+    ]
+   ],
+   "group": {
+    "class": "MetadataAssembly",
+    "coords": [
+     [
+      "stimulus_id",
+      [
+       "event"
+      ],
+      [
+       "a",
+       "b"
+      ]
+     ],
+     [
+      "stim_on_time_ms",
+      [
+       "event"
+      ],
+      [
+       100,
+       100
+      ]
+     ]
+    ],
+    "data": [
+     "0x1.4000000000000p+2",
+     "0x1.8000000000000p+2"
+    ],
+    "dims": [
+     "event"
+    ],
+    "index_names": {
+     "event": [
+      "stimulus_id",
+      "stim_on_time_ms"
+     ]
+    }
+   },
+   "loaded": {
+    "class": "SpikeTimesAssembly",
+    "coords": [
+     [
+      "stimulus_id",
+      [
+       "event"
+      ],
+      [
+       "a",
+       "b",
+       "c"
+      ]
+     ],
+     [
+      "neuroid_id",
+      [
+       "event"
+      ],
+      [
+       "n1",
+       "n1",
+       "n2"
+      ]
+     ]
+    ],
+    "data": [
+     "0x1.0000000000000p+0",
+     "0x1.0000000000000p+1",
+     "0x1.8000000000000p+1"
+    ],
+    "dims": [
+     "event"
+    ],
+    "index_names": {
+     "event": [
+      "stimulus_id",
+      "neuroid_id"
+     ]
+    }
+   }
+  }
+ },
+ "score_division_attrs": [],
+ "scores": {
+  "attrs/mean": [
+   "raw"
+  ],
+  "attrs/sel": [
+   "ceiling",
+   "description",
+   "raw"
+  ],
+  "attrs/sel_raw": {
+   "class": "NeuroidAssembly",
+   "coords": [
+    [
+     "stimulus_id",
+     [
+      "presentation"
+     ],
+     [
+      "a",
+      "a",
+      "b",
+      "b",
+      "c",
+      "c"
+     ]
+    ],
+    [
+     "repetition",
+     [
+      "presentation"
+     ],
+     [
+      0,
+      1,
+      0,
+      1,
+      0,
+      1
+     ]
+    ],
+    [
+     "neuroid_id",
+     [
+      "neuroid_id"
+     ],
+     [
+      "n1",
+      "n2"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x0.0p+0",
+     "0x1.2492492492492p-3"
+    ],
+    [
+     "0x1.2492492492492p-1",
+     "0x1.6db6db6db6db7p-1"
+    ],
+    [
+     "0x1.2492492492492p+0",
+     "0x1.4924924924925p+0"
+    ],
+    [
+     "0x1.b6db6db6db6dbp+0",
+     "0x1.db6db6db6db6ep+0"
+    ],
+    [
+     "0x1.2492492492492p+1",
+     "0x1.36db6db6db6dbp+1"
+    ],
+    [
+     "0x1.6db6db6db6db7p+1",
+     "0x1.8000000000000p+1"
+    ]
+   ],
+   "dims": [
+    "presentation",
+    "neuroid_id"
+   ],
+   "index_names": {
+    "neuroid_id": [
+     "neuroid_id"
+    ],
+    "presentation": [
+     "stimulus_id",
+     "repetition"
+    ]
+   }
+  },
+  "class/division": "Score",
+  "class/mean": "Score",
+  "merge": {
+   "class": "Score",
+   "coords": [
+    [
+     "region",
+     [
+      "region"
+     ],
+     [
+      "IT",
+      "V4"
+     ]
+    ]
+   ],
+   "data": [
+    "0x1.0000000000000p-1",
+    "0x1.0000000000000p-2"
+   ],
+   "dims": [
+    "region"
+   ],
+   "index_names": {
+    "region": [
+     "region"
+    ]
+   }
+  },
+  "sel/dimension_coordinate": {
+   "class": "Score",
+   "coords": [
+    [
+     "region",
+     [],
+     "V4"
+    ]
+   ],
+   "data": "0x1.0000000000000p-2",
+   "dims": [],
+   "index_names": {}
+  },
+  "sel/level": {
+   "class": "Score",
+   "coords": [
+    [
+     "aggregation",
+     [
+      "aggregation"
+     ],
+     [
+      "center",
+      "error"
+     ]
+    ],
+    [
+     "region_level_0",
+     [
+      "region_level_0"
+     ],
+     [
+      "IT"
+     ]
+    ]
+   ],
+   "data": [
+    [
+     "0x1.0000000000000p-1"
+    ],
+    [
+     "0x1.999999999999ap-2"
+    ]
+   ],
+   "dims": [
+    "aggregation",
+    "region_level_0"
+   ],
+   "index_names": {
+    "aggregation": [
+     "aggregation"
+    ],
+    "region_level_0": [
+     "region_level_0"
+    ]
+   }
+  }
+ },
+ "versions": {
+  "numpy": "1.26.4",
+  "pandas": "2.3.3",
+  "xarray": "2022.3.0"
+ }
+}

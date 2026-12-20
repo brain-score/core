@@ -1,0 +1,358 @@
+"""Pin tests: the results of the assembly operations, frozen on xarray 2022.3.0.
+
+The expected values are in ``xarray_pins.json`` beside this file. They were made on xarray 2022.3.0
+(numpy 1.26, pandas 2.3) with ``python tests/test_xarray_pins.py --write``. On a later xarray these
+tests show each place where a result differs from the frozen one.
+
+Each case is described in one form for each xarray: the class, the dimensions, the index names of each
+dimension, each coordinate and level as ``walk_coords`` gives it (name, dimensions, values) and the
+data. Text values are compared, not their dtype. Floats are stored as hex text, so that a comparison is
+bit for bit.
+"""
+import json
+import pickle
+import sys
+from pathlib import Path
+
+import netCDF4
+import numpy as np
+import pandas as pd
+import pytest
+import xarray as xr
+
+from brainscore_core.metrics import Score
+from brainscore_core.supported_data_standards.brainio.assemblies import (
+    BehavioralAssembly, DataAssembly, NeuroidAssembly, PropertyAssembly, SpikeTimesAssembly, MetadataAssembly,
+    merge_data_arrays, walk_coords)
+from brainscore_core.supported_data_standards.brainio.packaging import write_netcdf
+from brainscore_core.supported_data_standards.brainio.transform import subset
+
+PINS_PATH = Path(__file__).parent / 'xarray_pins.json'
+BRAINIO_FILES = Path(__file__).parent.parent / 'brainscore_core' / 'supported_data_standards' / 'brainio' / 'tests' / 'files'
+
+
+# ---------------------------------------------------------------- description, the same form on each xarray
+
+def _plain(value):
+    """A value as JSON text: floats as hex text (bit for bit), text without its dtype."""
+    if isinstance(value, np.ndarray):
+        return [_plain(item) for item in value.tolist()] if value.ndim else _plain(value.item())
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    if isinstance(value, np.generic):
+        return _plain(value.item())
+    if isinstance(value, float):
+        return float(value).hex()
+    if isinstance(value, (str, bool, int)) or value is None:
+        return value
+    return str(value)
+
+
+def _index_names(assembly):
+    """The index names of each dimension; ``None`` for a dimension without an index of its own name."""
+    return {dim: (list(assembly.indexes[dim].names) if dim in assembly.indexes else None)
+            for dim in assembly.dims}
+
+
+def describe(assembly):
+    return {
+        'class': type(assembly).__name__,
+        'dims': list(assembly.dims),
+        'index_names': _index_names(assembly),
+        'coords': [[name, list(dims), _plain(np.asarray(values))] for name, dims, values in walk_coords(assembly)],
+        'data': _plain(np.asarray(assembly.values)),
+    }
+
+
+def file_variables(path):
+    """The variables of a netCDF file in file order, with their dimensions.
+
+    Read with netCDF4 itself: ``xr.open_dataset`` would share, and then close, the file handle of a lazy load.
+    """
+    with netCDF4.Dataset(path) as dataset:
+        return [[name, list(variable.dimensions)] for name, variable in dataset.variables.items()]
+
+
+# ---------------------------------------------------------------- inputs
+
+def neuroids():
+    """Two dimensions with a MultiIndex each; ``stimulus_id`` repeats (two repetitions)."""
+    return NeuroidAssembly(np.arange(24.).reshape(6, 4) / 3, coords={
+        'stimulus_id': ('presentation', ['a', 'a', 'b', 'b', 'c', 'c']),
+        'repetition': ('presentation', [0, 1, 0, 1, 0, 1]),
+        'object_name': ('presentation', ['x', 'x', 'y', 'y', 'x', 'x']),
+        'neuroid_id': ('neuroid', ['n1', 'n2', 'n3', 'n4']),
+        'region': ('neuroid', ['IT', 'IT', 'V4', 'V4'])}, dims=['presentation', 'neuroid'])
+
+
+def two_levels():
+    return NeuroidAssembly(np.arange(24.).reshape(6, 4) / 7, coords={
+        'stimulus_id': ('presentation', ['a', 'a', 'b', 'b', 'c', 'c']),
+        'repetition': ('presentation', [0, 1, 0, 1, 0, 1]),
+        'neuroid_id': ('neuroid', ['n1', 'n2', 'n3', 'n4']),
+        'region': ('neuroid', ['IT', 'IT', 'V4', 'V4'])}, dims=['presentation', 'neuroid'])
+
+
+def stimulus_set():
+    return pd.DataFrame({'stimulus_id': ['a', 'b', 'c'], 'filename': ['a.png', 'b.png', 'c.png'],
+                         'object_name': ['x', 'y', 'x'], 'size_degrees': [8, 8, 4]})
+
+
+def score_with_raw():
+    score = Score([.5, .25], coords={'region': ['IT', 'V4']}, dims=['region'])
+    score.attrs['raw'] = two_levels()
+    score.attrs['ceiling'] = Score(.75)
+    score.attrs['description'] = 'pin'
+    return score
+
+
+# ---------------------------------------------------------------- cases
+
+def _construction():
+    yield 'construct/two_multiindexes', neuroids()
+    yield 'construct/one_coordinate', DataAssembly([1, 2, 3], coords={'y': ('x', [10, 20, 30])}, dims=['x'])
+    yield 'construct/text_one_coordinate', DataAssembly([1., 2.], coords={'stimulus_id': ('presentation', ['s1', 's2'])},
+                                                         dims=['presentation'])
+    yield 'construct/dimension_coordinate_and_coordinate', DataAssembly(
+        [1, 2, 3], coords={'x': [10, 20, 30], 'label': ('x', ['a', 'b', 'c'])}, dims=['x'])
+    yield 'construct/one_level_multiindex', NeuroidAssembly(
+        np.ones((2, 1)), coords={'presentation': pd.MultiIndex.from_arrays([['s1', 's2']], names=['stimulus_id']),
+                                 'neuroid_id': ('neuroid', ['n1'])}, dims=['presentation', 'neuroid'])
+    yield 'construct/scalar_coordinate', DataAssembly([1., 2.], coords={'x': ('x', [0, 1]), 'model': 'm'}, dims=['x'])
+    yield 'construct/from_assembly', BehavioralAssembly(neuroids())
+
+
+def _selection():
+    a, b = neuroids(), two_levels()
+    yield 'sel/level_two_levels', b.sel(region='IT')
+    yield 'sel/level_three_levels', a.sel(stimulus_id='a')
+    yield 'sel/two_levels_of_three', a.sel(stimulus_id='a', repetition=0)
+    yield 'sel/dimension_coordinate', DataAssembly([1., 2.], coords={'x': [10, 20]}, dims=['x']).sel(x=20)
+    yield 'isel/list', a.isel(presentation=[0, 2, 4])
+    yield 'isel/scalar', a.isel(neuroid=1)
+    reset = xr.DataArray(a).reset_index('presentation')
+    yield 'reset_then_set/presentation', NeuroidAssembly(
+        reset.set_index(presentation=['object_name', 'stimulus_id', 'repetition']))
+    yield 'multisel/level_two_levels', b.multisel(region='IT')
+    yield 'multisel/level_three_levels', a.multisel(stimulus_id='a')
+    yield 'multisel/two_dimensions', a.multisel(stimulus_id='b', region='V4')
+    target = a.isel(presentation=[4, 0], neuroid=[3])
+    yield 'subset/two_dimensions', subset(a, target)
+    yield 'subset/one_level', subset(a, target, subset_dims=['neuroid_id'], dims_must_match=False)
+
+
+def _repeated_dimension():
+    rdm = DataAssembly(np.arange(9.).reshape(3, 3) / 9, coords={
+        'stimulus_id': ('presentation', ['a', 'b', 'c']), 'object_name': ('presentation', ['x', 'y', 'x'])},
+        dims=['presentation', 'presentation'])
+    yield 'repeated_dimension/construct', rdm
+    target = DataAssembly([0., 0.], coords={'stimulus_id': ('presentation', ['c', 'a']),
+                                            'object_name': ('presentation', ['x', 'x'])}, dims=['presentation'])
+    yield 'repeated_dimension/subset', subset(rdm, target, subset_dims=['presentation'])
+
+
+def _grouping():
+    a = neuroids()
+    yield 'multi_groupby/two_coordinates_mean', a.multi_groupby(['object_name', 'stimulus_id']).mean('presentation')
+    yield 'multi_groupby/one_coordinate_mean', a.multi_groupby(['stimulus_id']).mean('presentation')
+    yield 'groupby/level_mean', a.groupby('region').mean('neuroid')
+    yield 'groupby/level_one_group', a.isel(neuroid=[0, 1]).groupby('region').mean('neuroid')
+    yield 'multi_dim_apply/mean', a.multi_dim_apply(['stimulus_id', 'region'], lambda values, **_: values.mean())
+
+
+def _combination():
+    a = two_levels()
+    left, right = a.isel(neuroid=[0, 1]), a.isel(neuroid=[2, 3])
+    yield 'merge_data_arrays/neuroid_halves', merge_data_arrays([right, left])
+    yield 'concat/presentation', xr.concat([a.isel(presentation=[4, 5]), a.isel(presentation=[0, 1])],
+                                           dim='presentation')
+    yield 'concat/neuroid', xr.concat([right, left], dim='neuroid')
+
+
+def _facade():
+    from brainscore_core.assembly_builder import concat_neuroid_assemblies
+    from brainscore_core.legacy_facade import repeat_over_time_bins
+    a = two_levels()
+    yield 'repeat_over_time_bins/two_bins', repeat_over_time_bins(a, [(70, 170), (170, 270)])
+    yield 'concat_neuroid_assemblies/xarray', concat_neuroid_assemblies(
+        [a.isel(neuroid=[2, 3]), a.isel(neuroid=[0, 1])], strategy='xarray')
+
+
+def _edge_cases():
+    a = neuroids()
+    yield 'edge/repeated_value_sel', a.sel(stimulus_id='b')
+    yield 'edge/level_named_as_own_dimension', DataAssembly(
+        [1, 2], coords={'x': ('x', [1, 2]), 'y': ('x', [3, 4])}, dims=['x'])
+    yield 'edge/empty_selection', a.isel(presentation=[])
+
+
+CASES = [_construction, _selection, _repeated_dimension, _grouping, _combination, _facade, _edge_cases]
+
+
+def all_descriptions():
+    return {name: describe(result) for cases in CASES for name, result in cases()}
+
+
+def _round_trip(tmp_path):
+    """Write each assembly with ``write_netcdf`` and load it with the loader of its class."""
+    stimuli = stimulus_set()
+    results = {}
+    cases = {
+        'neuroid_merge_loader': (NeuroidAssembly, two_levels().isel(presentation=[0, 2, 4])),
+        'property_reference_loader': (PropertyAssembly, PropertyAssembly(
+            [.5, .25, .75], coords={'neuroid_id': ('neuroid', ['n1', 'n2', 'n3']),
+                                    'region': ('neuroid', ['V1', 'V1', 'V2'])}, dims=['neuroid'])),
+        'one_index_dimension': (DataAssembly, DataAssembly(
+            [[1., 2.], [3., 4.]], coords={'stimulus_id': ('presentation', ['a', 'b']),
+                                          'repetition': ('presentation', [0, 0]),
+                                          'x': [10, 20]}, dims=['presentation', 'x'])),
+        'index_and_coordinate_dimension': (DataAssembly, DataAssembly(
+            [[1., 2.], [3., 4.]], coords={'stimulus_id': ('presentation', ['a', 'b']),
+                                          'repetition': ('presentation', [0, 0]),
+                                          'x': [10, 20], 'label': ('x', ['p', 'q'])}, dims=['presentation', 'x'])),
+    }
+    for name, (cls, assembly) in cases.items():
+        path = tmp_path / f'{name}.nc'
+        write_netcdf(assembly, path)
+        loaded = cls.from_files(path, stimulus_set_identifier='pins', stimulus_set=stimuli)
+        results[name] = {'file': file_variables(path), 'loaded': describe(loaded),
+                         'attrs': sorted(key for key in loaded.attrs)}
+    spikes = SpikeTimesAssembly([1., 2., 3.], coords={'stimulus_id': ('event', ['a', 'b', 'c']),
+                                                      'neuroid_id': ('event', ['n1', 'n1', 'n2'])}, dims=['event'])
+    meta = MetadataAssembly([5., 6.], coords={'stimulus_id': ('event', ['a', 'b']),
+                                              'stim_on_time_ms': ('event', [100, 100])}, dims=['event'])
+    path = tmp_path / 'spikes.nc'
+    write_netcdf(spikes, path)
+    write_netcdf(meta, path, append=True, group='trials')
+    loaded = SpikeTimesAssembly.from_files(path, stimulus_set_identifier='pins', stimulus_set=stimuli)
+    results['spikes_group_loader'] = {'file': file_variables(path), 'loaded': describe(loaded),
+                                      'group': describe(loaded.attrs['trials']),
+                                      'attrs': sorted(key for key in loaded.attrs)}
+    return results
+
+
+def _committed_files():
+    """The three netCDF files committed with the brainio tests, as each loader reads them."""
+    results = {}
+    for path in sorted(BRAINIO_FILES.glob('*.nc')):
+        cls = SpikeTimesAssembly if 'extras' in path.name else DataAssembly
+        loaded = cls.from_files(path)
+        results[path.name] = {'file': file_variables(path), 'class': cls.__name__,
+                              'dims': list(loaded.dims), 'index_names': _index_names(loaded),
+                              'coord_names': [name for name, _, _ in walk_coords(loaded)],
+                              'groups': sorted(key for key, value in loaded.attrs.items()
+                                               if isinstance(value, DataAssembly))}
+    return results
+
+
+def _scores():
+    score = score_with_raw()
+    multi = Score([[.5, .25], [.4, .2]], coords={'aggregation': ['center', 'error'], 'region': ['IT', 'V4'],
+                                                 'layer': ('region', ['l1', 'l2'])}, dims=['aggregation', 'region'])
+    merged = Score.merge(Score([.5], coords={'region': ['IT']}, dims=['region']),
+                         Score([.25], coords={'region': ['V4']}, dims=['region']))
+    return {
+        'attrs/mean': sorted(score.mean('region').attrs),
+        'attrs/sel': sorted(score.sel(region='IT').attrs),
+        'attrs/sel_raw': describe(score.sel(region='IT').attrs['raw']),
+        'class/mean': type(score.mean('region')).__name__,
+        'class/division': type(score / 2).__name__,
+        'sel/level': describe(multi.sel(layer='l1')),
+        'sel/dimension_coordinate': describe(score.sel(region='V4')),
+        'merge': describe(merged),
+    }
+
+
+def _score_division_attrs():
+    return sorted((score_with_raw() / 2).attrs)
+
+
+# ---------------------------------------------------------------- tests
+
+@pytest.fixture(scope='module')
+def pins():
+    return json.loads(PINS_PATH.read_text())
+
+
+def _case_names():
+    return [name for cases in CASES for name, _ in cases()]
+
+
+@pytest.fixture(scope='module')
+def descriptions():
+    return all_descriptions()
+
+
+@pytest.mark.parametrize('name', _case_names())
+def test_operation(pins, descriptions, name):
+    assert descriptions[name] == pins['operations'][name]
+
+
+def test_no_case_without_pin(pins):
+    assert sorted(pins['operations']) == sorted(_case_names())
+
+
+def test_round_trip(pins, tmp_path):
+    assert _round_trip(tmp_path) == pins['round_trip']
+
+
+def test_committed_files(pins):
+    assert _committed_files() == pins['committed_files']
+
+
+def test_scores(pins):
+    assert _scores() == pins['scores']
+
+
+def _binary_operations_keep_attrs():
+    return bool((xr.DataArray([1.], attrs={'pin': 1}) / 2).attrs)
+
+
+@pytest.mark.xfail(condition=_binary_operations_keep_attrs(), strict=True,
+                   reason='owner decision 2026-12-20: binary operations take the new attribute default of xarray')
+def test_score_division_attrs(pins):
+    assert _score_division_attrs() == pins['score_division_attrs']
+
+
+def test_subclass_survives_pickle():
+    assembly = neuroids()
+    loaded = pickle.loads(pickle.dumps(assembly))
+    assert describe(loaded) == describe(assembly)
+
+
+ERROR_CASES = {
+    'level_named_as_other_dimension': lambda: DataAssembly(
+        [[1, 2]], coords={'w': ('x', [1, 2]), 'y': ('x', [3, 4]), 'q': ('w', [0])}, dims=['w', 'x']),
+    # groupby on an empty selection raises on each xarray, with another text; only the type is compared
+    'groupby_empty': lambda: neuroids().isel(presentation=[]).groupby('stimulus_id').mean('presentation'),
+    'multi_groupby_empty': lambda: neuroids().isel(presentation=[]).multi_groupby(
+        ['stimulus_id', 'repetition']).mean('presentation'),
+}
+
+
+def _error_type(operation):
+    try:
+        operation()
+    except Exception as error:
+        return type(error).__name__
+    return None
+
+
+@pytest.mark.parametrize('name', sorted(ERROR_CASES))
+def test_error_type(pins, name):
+    assert _error_type(ERROR_CASES[name]) == pins['errors'][name]
+
+
+if __name__ == '__main__' and sys.argv[1:] == ['--write']:
+    import tempfile
+    with tempfile.TemporaryDirectory() as folder:
+        frozen = {
+            'versions': {'xarray': xr.__version__, 'numpy': np.__version__, 'pandas': pd.__version__},
+            'operations': all_descriptions(),
+            'round_trip': _round_trip(Path(folder)),
+            'committed_files': _committed_files(),
+            'scores': _scores(),
+            'score_division_attrs': _score_division_attrs(),
+            'errors': {name: _error_type(operation) for name, operation in ERROR_CASES.items()},
+        }
+    PINS_PATH.write_text(json.dumps(frozen, indent=1, sort_keys=True) + '\n')
