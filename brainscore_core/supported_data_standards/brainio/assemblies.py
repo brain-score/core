@@ -474,13 +474,15 @@ def get_levels(assembly):
 
 def gather_indexes(assembly):
     """This is only necessary as long as xarray cannot persist MultiIndex to netCDF.  """
-    coords_d = {}
-    for dim in assembly.dims:
+    for dim in dict.fromkeys(assembly.dims):
         coord_names = list(get_metadata(assembly, dims=(dim,), names_only=True, include_indexes=False, include_levels=False))
-        if coord_names:
-            coords_d[dim] = coord_names
-    if coords_d:
-        assembly = assembly.set_index(append=True, **coords_d)
+        if len(coord_names) == 1 and dim not in assembly.indexes:
+            # One coordinate on a dimension without an index becomes the index of the dimension, under the name of
+            # the dimension, as `set_index` did on xarray 2022.3.0. Later xarray keeps the name of the coordinate.
+            name, = coord_names
+            assembly = assembly.assign_coords({dim: (dim, pd.Index(assembly.coords[name].values))}).drop_vars(name)
+        elif coord_names:
+            assembly = assembly.set_index(append=True, **{dim: coord_names})
     return assembly
 
 
