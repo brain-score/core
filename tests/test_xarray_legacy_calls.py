@@ -132,3 +132,22 @@ def test_later_form_gather_gives_the_base_result(index):
         pytest.skip('compares with the 2022.3.0 form')
     plain = list(_plain_inputs())[index]
     assert _form(_gather_indexes_later_form(plain)) == _form(gather_indexes(plain))
+
+
+def _reset_form(assembly):
+    return [(name, str(variable.dtype), variable.dims, variable.values.tolist(), dict(variable.attrs))
+            for name, variable in assembly.coords.variables.items()], list(assembly.indexes), dict(assembly.attrs)
+
+
+@pytest.mark.parametrize('index', range(5))
+def test_later_form_reset_gives_the_base_result(index):
+    from brainscore_core.supported_data_standards.brainio.assemblies import (
+        _without_indexes, _levels_are_coordinates)
+    if _levels_are_coordinates():
+        pytest.skip('compares with the 2022.3.0 form')
+    assembly = DataAssembly(list(_plain_inputs())[index])
+    assembly.attrs['identifier'] = 'pin'
+    for dim in assembly.dims:
+        if dim in assembly.indexes:
+            assembly[dim].attrs['note'] = dim
+    assert _reset_form(_without_indexes(assembly)) == _reset_form(assembly.reset_index(list(assembly.indexes)))

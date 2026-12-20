@@ -491,6 +491,13 @@ def get_levels(assembly):
     return levels
 
 
+def _reset_indexes(assembly):
+    """Reset the index of each dimension: on xarray 2022.3.0 as the base did, on later xarray in that form."""
+    if _levels_are_coordinates():
+        return _without_indexes(assembly)
+    return assembly.reset_index(list(assembly.indexes))
+
+
 def _without_indexes(assembly):
     """
     The assembly as a plain DataArray in which the index of each dimension is plain coordinates, as
@@ -600,7 +607,7 @@ class StimulusMergeAssemblyLoader(StimulusReferenceAssemblyLoader):
 
     def merge_stimulus_set_meta(self, assy, stimulus_set):
         dim_name, index_column = "presentation", "stimulus_id"
-        assy = _without_indexes(assy)
+        assy = _reset_indexes(assy)
         df_of_coords = pd.DataFrame(coords_for_dim(assy, dim_name))
         cols_to_use = stimulus_set.columns.difference(df_of_coords.columns.difference([index_column]))
         merged = df_of_coords.merge(stimulus_set[cols_to_use], on=index_column, how="left")
