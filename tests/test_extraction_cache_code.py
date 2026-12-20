@@ -263,3 +263,95 @@ def test_the_syntax_digest_of_a_fixed_text_does_not_change():
     text = 'class A:\n    """Doc."""\n    def f(self, x=1):  # one\n        return [x, *range(2)]\n'
     assert _syntax_digest(text) == _syntax_digest('class A:\n  def f(self, x = 1): return [x, *range(2)]\n')
     assert _syntax_digest(text) == '7526f47e361bcdd81d595d5b2c6ca1778744fdc48631fd12f3ca63f30b4b181f'
+
+
+TORCH_PLUGIN = {
+    'toy/__init__.py': '',
+    'toy/models/__init__.py': '',
+    'toy/models/net/__init__.py': 'from .model import Net\n',
+    'toy/models/net/model.py': '''
+        import torch
+
+
+        class Net(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.linear = torch.nn.Linear(2, 2)
+
+            def forward(self, x):
+                return self.linear(x) * 2  # double
+        ''',
+    'toy/patch.py': '''
+        def forward(self, x):
+            return self.weight @ x
+        ''',
+}
+
+MODEL_KEY = '''
+    import types
+    import torch
+    import toy.models.net, toy.patch
+    torch.manual_seed(0)
+    net = toy.models.net.Net()
+    print(fingerprint(model_config(net)))
+    plain = torch.nn.Sequential(torch.nn.Linear(2, 2))
+    plain[0].forward = types.MethodType(toy.patch.forward, plain[0])
+    print(fingerprint(model_config(plain)))
+    '''
+
+
+def test_the_code_of_the_model_modules_is_in_the_key(tmp_path):
+    """The class of a plugin module by the syntax of its folder; a forward stored on a module instance
+    by its function (an instance forward was not in the key before)."""
+    keys = _variants(tmp_path, TORCH_PLUGIN, {
+        'plain': None,
+        'comment': ('toy/models/net/model.py', '# double', '# twice'),
+        'class forward': ('toy/models/net/model.py', '* 2', '* 3'),
+        'instance forward': ('toy/patch.py', 'self.weight @ x', 'self.weight @ x + 1'),
+    }, MODEL_KEY)
+    assert keys['comment'] == keys['plain']
+    assert keys['class forward'][0] != keys['plain'][0] and keys['class forward'][1] == keys['plain'][1]
+    assert keys['instance forward'][0] == keys['plain'][0] and keys['instance forward'][1] != keys['plain'][1]
+
+
+def test_a_library_module_is_keyed_by_its_package_and_version():
+    import torch
+    from brainscore_core.extraction_cache import model_config
+    version = {'package': 'torch', 'version': torch.__version__}
+    assert model_config(torch.nn.Linear(2, 2))['module_code'] == [
+        ('torch.nn.modules.linear.Linear', version), ('torch.nn.modules.module.Module', version)]
+
+
+def _bound_forward(self, x):
+    return self.weight @ x
+
+
+def test_a_method_bound_to_its_module_is_keyed_by_its_function():
+    import types
+    import torch
+    from brainscore_core.extraction_cache import extraction_fingerprint, model_config
+    model = torch.nn.Sequential(torch.nn.Linear(2, 2))
+    model[0].forward = types.MethodType(_bound_forward, model[0])
+    assert model_config(model)['module_functions'] == [('0', 'forward', _bound_forward)]
+    assert extraction_fingerprint(model_config(model)) is not None
+
+
+def test_a_function_that_holds_its_model_is_refused_inside_the_catch(caplog):
+    """Probe E: building the configuration does not raise; the key is None with one warning, so the
+    extraction runs and nothing is stored."""
+    import logging
+    import torch
+    from brainscore_core.extraction_cache import extraction_fingerprint, model_config
+    model = torch.nn.Sequential(torch.nn.Linear(2, 2))
+    forward = model.forward
+
+    def autocast_forward(*args):
+        return forward(*args)
+    model.forward = autocast_forward
+    configuration = {'implementation': implementation_config(torch.nn.Sequential), 'model': model_config(model)}
+    with caplog.at_level(logging.WARNING, logger='brainscore_core.extraction_cache'):
+        assert extraction_fingerprint(configuration) is None
+    assert [record.getMessage() for record in caplog.records] == [
+        'Activation cache bypassed: test_a_function_that_holds_its_model_is_refused_inside_the_catch.<locals>.'
+        'autocast_forward on a model module holds the model; store a function that takes the module as an argument']
+    assert torch.equal(model(torch.ones(1, 2)), forward(torch.ones(1, 2)))

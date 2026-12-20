@@ -240,6 +240,8 @@ def _canonical(value, active):
         return {'module': value.__name__, 'version': getattr(value, '__version__', None)}
     if isinstance(value, type):
         return {'class': _name(value)}
+    if isinstance(value, UncacheableConfiguration):     # a refusal found while the configuration was built
+        raise value
     if id(value) in active:
         raise UncacheableConfiguration(f'cyclic state in {_name(value)}; define cache_config()')
     active = active | {id(value)}
@@ -372,7 +374,28 @@ def model_config(model):
                   for name, module in modules
                   for kind in ('_forward_pre_hooks', '_forward_hooks')
                   if getattr(module, kind, {})],
+        'module_code': [(_name(cls), _class_code(cls)) for cls in dict.fromkeys(
+            base for _, module in modules for base in type(module).__mro__ if base is not object)],
+        'module_functions': [(name, attribute, _module_function(value, {id(module) for _, module in modules}))
+                             for name, module in modules for attribute, value in getattr(module, '__dict__', {}).items()
+                             if inspect.isfunction(value) or inspect.ismethod(value)],
     }
+
+
+def _module_function(value, modules):
+    """A function stored on a model module (for a method bound to a module of the model, its function), or a
+    refusal if it holds a module of the model, whose state is then not in the key."""
+    function = value.__func__ if inspect.ismethod(value) and id(value.__self__) in modules else value
+    try:
+        held = ([cell.cell_contents for cell in function.__closure__ or ()] + list(function.__defaults__ or ())
+                + list((function.__kwdefaults__ or {}).values()))
+    except ValueError:      # an empty closure cell
+        held = [function]
+    if any(id(item) in modules or id(getattr(item, '__self__', None)) in modules or item is function
+           for item in held):
+        return UncacheableConfiguration(f'{function.__qualname__} on a model module holds the model; '
+                                        'store a function that takes the module as an argument')
+    return function
 
 
 def wrapper_config(wrapper, fields):
