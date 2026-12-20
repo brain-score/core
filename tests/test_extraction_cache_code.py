@@ -254,7 +254,8 @@ def test_a_function_is_keyed_without_its_docstring():
     assert fingerprint(plain) == fingerprint(_function(edited))
     assert fingerprint(plain) == fingerprint(_function('def f(x, factor=2):\n    return x * factor\n'))
     assert fingerprint(plain) != fingerprint(_function('def f(x, factor=2):\n    """Scale."""\n    return x * 2\n'))
-    assert fingerprint(plain) != fingerprint(_function('def f(x, factor=3):\n    """Scale."""\n    return x * factor\n'))
+    default = 'def f(x, factor=3):\n    """Scale."""\n    return x * factor\n'
+    assert fingerprint(plain) != fingerprint(_function(default))
 
 
 @pytest.mark.skipif(sys.version_info[:2] != (3, 11), reason='the syntax tree depends on the Python minor version')
@@ -382,3 +383,54 @@ def test_the_versions_of_the_numeric_libraries_are_in_the_key(monkeypatch):
         assert cache.fingerprint(implementation_config(int)) != before
     finally:
         cache._library_version.cache_clear()
+
+
+def _layer_store(calls):
+    import numpy as np
+    import xarray as xr
+    from brainscore_core.extraction_cache import store_xarray
+
+    class Extractor:
+        @store_xarray(identifier_ignore=['layers'], combine_fields={'layers': 'layer'})
+        def activations(self, identifier, layers, extraction_fingerprint):
+            calls.append(list(layers))
+            return xr.DataArray(np.zeros((1, len(layers)), dtype='float32'), dims=['presentation', 'neuroid'],
+                                coords={'neuroid': list(layers), 'layer': ('neuroid', list(layers))})
+    return Extractor()
+
+
+def test_each_write_appends_one_record_beside_its_store_entry(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setenv('RESULTCACHING_HOME', str(tmp_path))
+    monkeypatch.delenv('RESULTCACHING_DISABLE', raising=False)
+    calls, key = [], 'v2-' + 'a' * 64
+    extractor = _layer_store(calls)
+    extractor.activations(identifier='m', layers=['a'], extraction_fingerprint=key)
+    extractor.activations(identifier='m', layers=['a', 'b'], extraction_fingerprint=key)
+    extractor.activations(identifier='m', layers=['b', 'a'], extraction_fingerprint=key)      # a hit: no write
+    assert calls == [['a'], ['b']]
+    [record_file] = tmp_path.rglob('*.writes.jsonl')
+    assert record_file.name.endswith('.pkl.writes.jsonl') and record_file.with_suffix('').with_suffix('').is_file()
+    first, second = [json.loads(line) for line in record_file.read_text().splitlines()]
+    assert (first['layers'], first['shape'], first['dtype']) == (['a'], [1, 1], 'float32')
+    assert (second['layers'], second['shape']) == (['a', 'b'], [1, 2])
+    assert {'time', 'software', 'code_commits'} <= set(second) and second['software']['python']
+    record_file.unlink()        # no read uses the record
+    assert extractor.activations(identifier='m', layers=['a'], extraction_fingerprint=key).shape == (1, 1)
+    assert calls == [['a'], ['b']]
+
+
+def test_a_failed_write_record_warns_and_keeps_the_result(tmp_path, monkeypatch, caplog):
+    from brainscore_core import environment_check
+    monkeypatch.setenv('RESULTCACHING_HOME', str(tmp_path))
+    monkeypatch.delenv('RESULTCACHING_DISABLE', raising=False)
+
+    def fail():
+        raise OSError('disk full')
+    monkeypatch.setattr(environment_check, '_score_environment', fail)
+    calls = []
+    result = _layer_store(calls).activations(identifier='m', layers=['a'], extraction_fingerprint='v2-' + 'b' * 64)
+    assert result.shape == (1, 1) and len(list(tmp_path.rglob('*.pkl'))) == 1
+    assert not list(tmp_path.rglob('*.writes.jsonl'))
+    assert any('No write record' in record.getMessage() and 'disk full' in record.getMessage()
+               for record in caplog.records)

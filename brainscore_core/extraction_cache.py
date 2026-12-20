@@ -520,8 +520,8 @@ def _name_that_fits(identifier):
 
 
 class store_xarray(_store_xarray):
-    """Existing xarray layer merging, with visible unversioned-cache misses and entry names
-    that fit the file system."""
+    """Existing xarray layer merging, with visible unversioned-cache misses, entry names
+    that fit the file system and a record of each write."""
 
     def get_function_identifier(self, function, call_args):
         name = super().get_function_identifier(function, call_args)
@@ -539,3 +539,22 @@ class store_xarray(_store_xarray):
                 logger.info('Activation cache miss: %s; unversioned entries are retained but cannot be reused',
                             identifier)
         return identifier
+
+    def save(self, result, function_identifier):
+        """Save, then append one line to ``<entry>.writes.jsonl`` beside the entry: the time, the code and
+        software that wrote it, and its layers, dtype and shape after the write. No read uses the file."""
+        super().save(result, function_identifier)
+        path = self.storage_path(function_identifier)
+        try:
+            import result_caching
+            if os.path.isfile(path) and not getattr(result_caching, 's3_enabled', bool)():     # S3: no record
+                from brainscore_core.environment_check import _score_environment
+                coords = getattr(result, 'coords', {})
+                layers = list(dict.fromkeys(map(str, coords['layer'].values))) if 'layer' in coords else None
+                record = {'time': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), **_score_environment(),
+                          'layers': layers, 'dtype': str(getattr(result, 'dtype', None)),
+                          'shape': list(getattr(result, 'shape', ()))}
+                with open(path + '.writes.jsonl', 'a') as handle:
+                    handle.write(json.dumps(record, sort_keys=True, default=str) + '\n')
+        except Exception as error:      # the record is for audit only: keep the result
+            logger.warning('No write record for the store entry %s: %s', path, error)
