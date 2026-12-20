@@ -390,23 +390,40 @@ def model_config(model):
         'numeric_libraries': _numeric_libraries(),
         'module_code': [(_name(cls), _class_code(cls)) for cls in dict.fromkeys(
             base for _, module in modules for base in type(module).__mro__ if base is not object)],
-        'module_functions': [(name, attribute, *_module_function(value, paths))
-                             for name, module in modules for attribute, value in getattr(module, '__dict__', {}).items()
-                             if inspect.isfunction(value) or inspect.ismethod(value)],
+        'module_functions': [(name, attribute, *_module_function(value, paths)) for name, module in modules
+                             for attribute, value in _instance_values(module).items() if callable(value)],
     }
 
 
+def _instance_values(module):
+    """The values in the ``__dict__`` and in the slots of a model module, read without its attribute hooks."""
+    try:
+        values = dict(object.__getattribute__(module, '__dict__'))
+    except AttributeError:          # a module with slots only
+        values = {}
+    for base in type(module).__mro__:
+        slots = vars(base).get('__slots__', ())
+        for slot in (slots,) if type(slots) is str else slots:
+            if type(vars(base).get(slot)) is types.MemberDescriptorType:
+                try:
+                    values[slot] = vars(base)[slot].__get__(module)
+                except AttributeError:      # an empty slot
+                    pass
+    return values
+
+
 def _module_function(value, modules):
-    """(receiver, function) of a function stored on a model module: for a method bound to a module of the
-    model, the path of that module and its function; a refusal if it holds a module of the model, whose
-    state is then not in the key."""
-    receiver = modules.get(id(value.__self__)) if inspect.ismethod(value) else None
+    """(receiver, function) of a callable on a model module: a method bound to a module of the model by that module's
+    path and its function; a function that holds a module of the model (state not in the key): the refusal."""
+    receiver = modules.get(id(value.__self__)) if type(value) is types.MethodType else None
     function = value if receiver is None else value.__func__
-    try:        # no attribute lookup on a held value: its class can run any code there
+    if type(function) is not types.FunctionType:
+        return receiver, function       # a class, builtin, partial or callable object: by the rule of its type
+    try:
         held = ([cell.cell_contents for cell in function.__closure__ or ()] + list(function.__defaults__ or ())
                 + list((function.__kwdefaults__ or {}).values()))
-        if not any(id(item) in modules or item is function or (inspect.ismethod(item) and id(item.__self__) in modules)
-                   for item in held):
+        if not any(id(item) in modules or item is function
+                   or (type(item) is types.MethodType and id(item.__self__) in modules) for item in held):
             return receiver, function
         reason = 'holds the model; store a function that takes the module as an argument'
     except Exception as error:      # an empty closure cell, or another error: refused inside the catch

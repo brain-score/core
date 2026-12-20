@@ -633,3 +633,30 @@ def test_a_class_member_is_classified_by_its_type_and_an_unknown_callable_is_ref
     assert code['syntax'] and code['loaded'] == {'helper': [typed_guest.scale], 'value': [typed_guest.scale]}
     monkeypatch.setattr(typed_host.Host, 'tool', typed_guest.Tool(), raising=False)
     assert type(implementation_config(typed_host.Host)[0][1]) is UncacheableConfiguration
+
+
+def _slot_model():
+    import torch
+
+    class Slot(torch.nn.Module):
+        __slots__ = ('forward',)
+    return Slot()
+
+
+def test_a_function_in_an_instance_slot_is_in_the_key():
+    from brainscore_core.extraction_cache import fingerprint, model_config
+    model, keys = _slot_model(), []
+    for text in ('def f(x):\n    "2"\n    return x * int("2")\n', 'def f(x):\n    "3"\n    return x * int("3")\n'):
+        model.forward = _function(text)
+        keys.append(fingerprint(model_config(model)))
+    assert model(1) == 3 and keys[0] != keys[1]
+
+
+def test_a_function_in_an_instance_slot_that_holds_its_model_is_refused(caplog):
+    import logging
+    from brainscore_core.extraction_cache import extraction_fingerprint, model_config
+    model = _slot_model()
+    model.forward = lambda x: x + len(model._modules)
+    with caplog.at_level(logging.WARNING, logger='brainscore_core.extraction_cache'):
+        assert extraction_fingerprint(model_config(model)) is None
+    assert len(caplog.records) == 1 and 'holds the model' in caplog.records[0].getMessage()
