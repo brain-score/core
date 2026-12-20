@@ -235,7 +235,7 @@ class DataAssembly(DataArray):
                     dim_coords[dim].append(coord)
 
         result = super().sel(method=method, tolerance=tolerance, drop=drop, **indexers)
-        result = _drop_selected_levels(self, result, indexers)
+        result = _drop_selected_levels(self, result)
 
         # un-drop potentially dropped dims
         for coord, value in indexers.items():
@@ -373,22 +373,27 @@ def merge_data_arrays(data_arrays):
     return type(data_arrays[0])(merged)
 
 
-def _drop_selected_levels(source, result, names):
+def _drop_selected_levels(source, result):
     """
-    Remove the scalar coordinate that later xarray keeps for each MultiIndex level in `names` that a selection
-    fixed to one value. xarray 2022.3.0 removed such a level. A selection of all levels of a MultiIndex stays.
+    On later xarray, give the result of a selection on a MultiIndex as xarray 2022.3.0 gave it. Later xarray keeps
+    each level that the selection fixed to one value as a scalar coordinate; xarray 2022.3.0 removed it, and after a
+    selection of all levels it kept only the dimension, as a scalar coordinate with the tuple of the level values.
     """
     if not _levels_are_coordinates():
         return result
-    level_index = {}
-    for dim in source.dims:
+    for dim in dict.fromkeys(source.dims):
         index = source.indexes[dim] if dim in source.indexes else None
-        if isinstance(index, pd.MultiIndex):
-            level_index.update({level: index for level in index.names})
-    selected = [name for name in names if name in level_index]
-    drop = [name for name in selected if name in result.coords and not result.coords[name].dims
-            and not set(level_index[name].names) <= set(selected)]
-    return result.drop_vars(drop) if drop else result
+        if not isinstance(index, pd.MultiIndex):
+            continue
+        fixed = [level for level in index.names if level in result.coords and not result.coords[level].dims]
+        if not fixed:
+            continue
+        if len(fixed) == len(index.names) and dim not in result.coords:
+            value = np.empty((), dtype=object)
+            value[()] = tuple(result.coords[level].values.item() for level in index.names)
+            result = result.assign_coords({dim: ((), value)})
+        result = result.drop_vars(fixed)
+    return result
 
 
 def array_is_element(arr, element):

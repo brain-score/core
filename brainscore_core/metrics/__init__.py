@@ -139,10 +139,6 @@ def _reduction_kwargs(func, args, kwargs):
     return {**kwargs, 'keep_attrs': False}
 
 
-def _indexer_names(indexers=None, method=None, tolerance=None, drop=False, **indexers_kwargs):
-    return [*(indexers if indexers is not None else {}), *indexers_kwargs]
-
-
 def _call(target, source, func, args, kwargs):
     """
     `target.func(*args, **kwargs)`. On later xarray, a `sel` gives the result of xarray 2022.3.0 for a MultiIndex
@@ -151,7 +147,7 @@ def _call(target, source, func, args, kwargs):
     result = getattr(target, func)(*args, **kwargs)
     # Score.sel of a raw Score removes the levels itself
     if func == 'sel' and not isinstance(target, Score) and _levels_are_coordinates():
-        result = _drop_selected_levels(source, result, _indexer_names(*args, **kwargs))
+        result = _drop_selected_levels(source, result)
     return result
 
 
