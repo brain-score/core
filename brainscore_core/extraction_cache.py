@@ -41,6 +41,11 @@ _HASH_CHUNK_BYTES = 4 * 1024 * 1024
 _START = time.time()    # a source file modified later is not what the process runs
 _BRAINSCORE_PACKAGES = frozenset({'brainscore_core', 'brainscore_vision', 'brainscore_language', 'brainscore'})
 _file_digests = {}
+# Libraries whose release can move the values of preprocessing or reduction: (name, distribution).
+_NUMERIC_LIBRARIES = (('numpy', 'numpy'), ('pillow', 'pillow'), ('torchvision', 'torchvision'),
+                      ('scikit-learn', 'scikit-learn'), ('opencv', 'opencv-python'),
+                      ('opencv', 'opencv-python-headless'), ('opencv', 'opencv-contrib-python'),
+                      ('opencv', 'opencv-contrib-python-headless'))
 
 
 @contextmanager
@@ -374,6 +379,7 @@ def model_config(model):
                   for name, module in modules
                   for kind in ('_forward_pre_hooks', '_forward_hooks')
                   if getattr(module, kind, {})],
+        'numeric_libraries': _numeric_libraries(),
         'module_code': [(_name(cls), _class_code(cls)) for cls in dict.fromkeys(
             base for _, module in modules for base in type(module).__mro__ if base is not object)],
         'module_functions': [(name, attribute, _module_function(value, {id(module) for _, module in modules}))
@@ -488,7 +494,14 @@ def _class_code(cls):
 
 def implementation_config(cls):
     """Include inherited extraction code, including notebook-defined subclasses."""
-    return [(_name(base), _class_code(base)) for base in cls.__mro__ if base is not object]
+    return ([(_name(base), _class_code(base)) for base in cls.__mro__ if base is not object]
+            + [('numeric libraries', _numeric_libraries())])
+
+
+def _numeric_libraries():
+    """The installed numeric libraries and their versions; an absent one has no row."""
+    return sorted({(name, _library_version(distribution)) for name, distribution in _NUMERIC_LIBRARIES
+                   if _library_version(distribution) is not None})
 
 
 _NAME_LIMIT = 255   # bytes of one path component; a file system with a lower limit is not served

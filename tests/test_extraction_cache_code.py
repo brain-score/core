@@ -74,7 +74,7 @@ def test_a_stated_version_holds_no_source():
         def run(self, x):
             return x
 
-    assert implementation_config(Extractor) == [(f'{__name__}.{Extractor.__qualname__}', {'version': 3})]
+    assert implementation_config(Extractor)[:-1] == [(f'{__name__}.{Extractor.__qualname__}', {'version': 3})]
 
 
 def test_a_stated_version_is_not_inherited(tmp_path):
@@ -174,7 +174,7 @@ def test_a_class_of_a_library_is_keyed_by_its_package_and_version(tmp_path):
     assert keys['body'] == keys['plain'] != keys['release']
     _keys(tmp_path / 'form', library, '''
         import lib
-        assert implementation_config(lib.Layer) == [('lib.layer.Layer', {'package': 'lib', 'version': '1.0'})]
+        assert implementation_config(lib.Layer)[:-1] == [('lib.layer.Layer', {'package': 'lib', 'version': '1.0'})]
         ''')
 
 
@@ -186,7 +186,7 @@ def test_code_with_no_stable_file_is_keyed_by_its_loaded_code(tmp_path, monkeypa
     exec('class Made:\n    def run(self, x):\n        return x + 1\n', namespace)
     code = implementation_config(namespace['Made'])[0][1]
     assert set(code) == {'run'} and code['run'] is namespace['Made'].run.__code__
-    assert implementation_config(type('Typed', (), {'factor': 2})) == [(f'{__name__}.Typed', {})]
+    assert implementation_config(type('Typed', (), {'factor': 2}))[:-1] == [(f'{__name__}.Typed', {})]
 
     (tmp_path / 'late_toy.py').write_text('class Late:\n    def run(self, x):\n        return x\n')
     monkeypatch.syspath_prepend(str(tmp_path))
@@ -250,13 +250,14 @@ def _function(text):
 def test_a_function_is_keyed_without_its_docstring():
     from brainscore_core.extraction_cache import fingerprint
     plain = _function('def f(x, factor=2):\n    """Scale."""\n    return x * factor\n')
-    assert fingerprint(plain) == fingerprint(_function('def f(x, factor=2):\n    """Scale x."""\n    return x * factor\n'))
+    edited = 'def f(x, factor=2):\n    """Scale x."""\n    return x * factor\n'
+    assert fingerprint(plain) == fingerprint(_function(edited))
     assert fingerprint(plain) == fingerprint(_function('def f(x, factor=2):\n    return x * factor\n'))
     assert fingerprint(plain) != fingerprint(_function('def f(x, factor=2):\n    """Scale."""\n    return x * 2\n'))
     assert fingerprint(plain) != fingerprint(_function('def f(x, factor=3):\n    """Scale."""\n    return x * factor\n'))
 
 
-@pytest.mark.skipif(sys.version_info[:2] != (3, 11), reason='the syntax tree form depends on the Python minor version')
+@pytest.mark.skipif(sys.version_info[:2] != (3, 11), reason='the syntax tree depends on the Python minor version')
 def test_the_syntax_digest_of_a_fixed_text_does_not_change():
     """A change here resets every stored activation of code with no version."""
     from brainscore_core.extraction_cache import _syntax_digest
@@ -355,3 +356,29 @@ def test_a_function_that_holds_its_model_is_refused_inside_the_catch(caplog):
         'Activation cache bypassed: test_a_function_that_holds_its_model_is_refused_inside_the_catch.<locals>.'
         'autocast_forward on a model module holds the model; store a function that takes the module as an argument']
     assert torch.equal(model(torch.ones(1, 2)), forward(torch.ones(1, 2)))
+
+
+def test_the_versions_of_the_numeric_libraries_are_in_the_key(monkeypatch):
+    """One row for each installed library (opencv under one name, whatever its distribution); an absent
+    library has no row; a release gives another key."""
+    from importlib import metadata
+    from brainscore_core import extraction_cache as cache
+    versions = {'numpy': '1.0', 'pillow': '2.0', 'opencv-python-headless': '4.0', 'scikit-learn': '1.7'}
+
+    def version(distribution):
+        if distribution not in versions:
+            raise metadata.PackageNotFoundError(distribution)
+        return versions[distribution]
+    monkeypatch.setattr(cache.metadata, 'version', version)
+    monkeypatch.setitem(sys.modules, 'numpy', None)
+    cache._library_version.cache_clear()
+    try:
+        rows = [('numpy', '1.0'), ('opencv', '4.0'), ('pillow', '2.0'), ('scikit-learn', '1.7')]
+        assert implementation_config(int)[-1] == ('numeric libraries', rows)
+        assert cache.model_config(type('Model', (), {})())['numeric_libraries'] == rows
+        before = cache.fingerprint(implementation_config(int))
+        versions['scikit-learn'] = '1.8'
+        cache._library_version.cache_clear()
+        assert cache.fingerprint(implementation_config(int)) != before
+    finally:
+        cache._library_version.cache_clear()
