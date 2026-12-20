@@ -705,13 +705,14 @@ def repeat_over_time_bins(assembly, time_bins: Optional[Sequence[Tuple[int, int]
     bins = _time_bin_pairs(time_bins)
     if len(bins) < 2 or 'time_bin' in getattr(assembly, 'dims', ()):
         return assembly
-    import pandas as pd
     import xarray as xr
 
     plain = xr.DataArray(assembly)
     stacked = xr.concat([plain] * len(bins), dim='time_bin', coords='different', compat='equals', join='outer')
-    stacked = stacked.assign_coords(time_bin=pd.MultiIndex.from_tuples(
-        bins, names=['time_bin_start', 'time_bin_end']))
+    # two coordinates and set_index: later xarray warns on a pd.MultiIndex given as a coordinate
+    starts, ends = zip(*bins)
+    stacked = stacked.assign_coords(time_bin_start=('time_bin', list(starts)), time_bin_end=('time_bin', list(ends)))
+    stacked = stacked.set_index(time_bin=['time_bin_start', 'time_bin_end'])
     return type(assembly)(stacked)
 
 
