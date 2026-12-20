@@ -403,12 +403,11 @@ def _instance_values(module):
     values = {}
     with suppress(AttributeError):      # a module with slots only
         values.update(object.__getattribute__(module, '__dict__'))
-    for base in type(module).__mro__:
-        slots = vars(base).get('__slots__', ())
-        for slot in (slots,) if type(slots) is str else slots:
-            if type(vars(base).get(slot)) is types.MemberDescriptorType:
+    for base in type(module).__mro__:       # each slot descriptor (a private name is stored mangled)
+        for slot, descriptor in vars(base).items():
+            if type(descriptor) is types.MemberDescriptorType:
                 with suppress(AttributeError):      # an empty slot
-                    values[slot] = vars(base)[slot].__get__(module)
+                    values[f'{_name(base)}.{slot}'] = descriptor.__get__(module)
     return values
 
 

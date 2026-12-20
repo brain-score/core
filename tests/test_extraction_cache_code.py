@@ -680,3 +680,35 @@ def test_a_function_with_an_empty_closure_cell_is_refused_inside_the_catch(caplo
     with caplog.at_level(logging.WARNING, logger='brainscore_core.extraction_cache'):
         assert extraction_fingerprint({'preprocessing': _with_an_empty_cell()}) is None
     assert len(caplog.records) == 1
+
+
+def _private_slot_model():
+    import torch
+
+    class Base(torch.nn.Module):
+        __slots__ = ('shared',)
+
+    class Private(Base):
+        __slots__ = ('__fn', 'shared')
+
+        def forward(self, x):
+            return self.__fn(x)
+    return Private()
+
+
+def test_a_function_in_a_private_slot_is_in_the_key_and_a_closure_over_its_model_is_refused(caplog):
+    """A slot named ``__fn`` is stored as ``_Private__fn``; two slots of one name in two classes are both read."""
+    import logging
+    from brainscore_core.extraction_cache import extraction_fingerprint, fingerprint, model_config
+    model, keys = _private_slot_model(), []
+    for factor in (2, 3):
+        model._Private__fn = _function(f'def f(x):\n    return x * {factor}\n')
+        keys.append(fingerprint(model_config(model)))
+    assert model(1) == 3 and keys[0] != keys[1]
+    type(model).__mro__[1].__dict__['shared'].__set__(model, _bound_forward)
+    model.shared = _function('def f(x):\n    return x\n')
+    assert len(model_config(model)['module_functions']) == 3
+    model._Private__fn = lambda x: x + len(model._modules)
+    with caplog.at_level(logging.WARNING, logger='brainscore_core.extraction_cache'):
+        assert extraction_fingerprint(model_config(model)) is None
+    assert len(caplog.records) == 1 and 'holds the model' in caplog.records[0].getMessage()
