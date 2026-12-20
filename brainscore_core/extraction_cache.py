@@ -564,9 +564,10 @@ class store_xarray(_store_xarray):
         """Save, then append one line to ``<entry>.writes.jsonl`` beside the entry: the time, the code and
         software that wrote it, and its layers, dtype and shape after the write. No read uses the file."""
         super().save(result, function_identifier)
-        path = self.storage_path(function_identifier)
+        path = function_identifier
         try:
             import result_caching
+            path = self.storage_path(function_identifier)
             if os.path.isfile(path) and not getattr(result_caching, 's3_enabled', bool)():     # S3: no record
                 from brainscore_core.environment_check import _score_environment
                 coords = getattr(result, 'coords', {})
