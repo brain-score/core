@@ -859,3 +859,29 @@ def test_a_builtin_bound_to_an_object_on_a_module_is_refused(caplog):
             assert len(caplog.records) == 1
     model.forward = functools.partial(_function('def f(x, factor):\n    return x * factor\n'), factor=model.a)
     assert extraction_fingerprint(model_config(model)) is not None
+
+
+def test_a_class_or_a_method_bound_to_a_class_on_a_module_is_keyed_by_the_class_code(tmp_path):
+    """``Config.scale`` reads ``cls.FACTOR``: a new factor in the file of the class gives a new key, also in a
+    partial; other callable forms that the key cannot hold are refused."""
+    files = {'network.py': '''
+        class Config:
+            FACTOR = 2
+
+            @classmethod
+            def scale(cls, x, offset=0):
+                return x * cls.FACTOR + offset
+        '''}
+    keys = _variants(tmp_path, files, {'two': None, 'three': ('network.py', 'FACTOR = 2', 'FACTOR = 3')}, '''
+        import functools, operator, torch, network
+        model = torch.nn.Identity()
+        for function in (network.Config.scale, functools.partial(network.Config.scale, offset=1), network.Config):
+            model.forward = function
+            print(extraction_fingerprint(model_config(model)))
+        for function in (operator.methodcaller('mul', 2), operator.attrgetter('T'), (3).__add__):
+            model.forward = function
+            print(extraction_fingerprint(model_config(model)))
+        ''')
+    assert keys['two'][3:] == keys['three'][3:] == ['None'] * 3
+    assert 'None' not in keys['two'][:3] + keys['three'][:3]
+    assert all(two != three for two, three in zip(keys['two'][:3], keys['three'][:3]))

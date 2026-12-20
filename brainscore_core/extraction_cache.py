@@ -418,6 +418,12 @@ def _module_function(value, modules):
     """(receiver, function) of a callable on a model module: a method bound to a module of the model by that module's
     path and its function; a function that holds a module of the model (state not in the key): the refusal. A
     builtin bound to an object, also in a partial, is refused by ``_canonical``."""
+    inner = value
+    while type(inner) is functools.partial:
+        inner = inner.func
+    owner = inner.__self__ if type(inner) is types.MethodType else inner
+    if issubclass(type(owner), type):       # a class, or a method bound to one (also in a partial): by its code
+        return {'class': _name(owner), 'code': _class_code(owner)}, value
     receiver = modules.get(id(value.__self__)) if type(value) is types.MethodType else None
     function = value if receiver is None else value.__func__
     if type(function) is not types.FunctionType:    # a class, builtin, partial or method by its rule; else refused
