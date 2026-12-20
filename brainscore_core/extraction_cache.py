@@ -538,18 +538,22 @@ def _member_functions(value):
 
 
 def _held(function, held):
-    """Whether ``held`` files hold the code of a function; a wrapper of a library decorator by what it wraps."""
+    """Whether ``held`` files hold the code of a function and of each wrapper on its ``__wrapped__`` chain (each
+    wrapper before what it wraps); a wrapper of a library decorator by the functions it wraps."""
+    result = True
     for _ in range(64):     # a longer chain, or a cycle, of __wrapped__ ends in the refusal below
-        if type(function) is types.FunctionType and '__wrapped__' in function.__dict__:
-            function = function.__dict__['__wrapped__']
-    if type(function) is not types.FunctionType or '__wrapped__' in function.__dict__:
-        raise UncacheableConfiguration(f'cannot tell the code that a {_name(type(function))} wraps')
-    if os.path.realpath(function.__code__.co_filename) in held:
-        return True
-    wrapped = [c.cell_contents for c in function.__closure__ or () if type(c.cell_contents) is types.FunctionType]
-    package = (function.__module__ or '').split('.')[0]
-    return (package not in _BRAINSCORE_PACKAGES and _library_version(package) is not None and bool(wrapped)
-            and all(_held(item, held) for item in wrapped))
+        if type(function) is not types.FunctionType:
+            break
+        if os.path.realpath(function.__code__.co_filename) not in held:
+            cells = [cell.cell_contents for cell in function.__closure__ or ()]
+            wrapped = [item for item in cells if type(item) is types.FunctionType]
+            package = (function.__module__ or '').split('.')[0]
+            result = result and package not in _BRAINSCORE_PACKAGES and _library_version(package) is not None and bool(
+                wrapped) and all(_held(item, held) for item in wrapped)     # False: the key holds it by its code
+        if '__wrapped__' not in function.__dict__:
+            return result
+        function = function.__dict__['__wrapped__']
+    raise UncacheableConfiguration(f'cannot tell the code that a {_name(type(function))} wraps')
 
 
 @functools.lru_cache(maxsize=None)

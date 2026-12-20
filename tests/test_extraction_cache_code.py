@@ -803,3 +803,31 @@ def test_a_bound_builtin_on_a_module_is_keyed_by_its_receiver_or_refused(caplog)
     with caplog.at_level(logging.WARNING, logger='brainscore_core.extraction_cache'):
         assert extraction_fingerprint(model_config(model)) is None
     assert len(caplog.records) == 1
+
+
+def test_a_wrapper_from_another_local_file_is_in_the_key(tmp_path):
+    """``forward`` is wrapped with ``functools.wraps`` by a decorator in ``transform.py``: its multiplier is code
+    that the process runs, so a new multiplier gives a new key."""
+    files = {'network.py': '''
+        import torch
+        from transform import wrap
+
+        class Net(torch.nn.Module):
+            @wrap
+            def forward(self, x):
+                return x
+        ''', 'transform.py': '''
+        from functools import wraps
+
+        def wrap(fn):
+            @wraps(fn)
+            def wrapped(*a, **kw):
+                return 2 * fn(*a, **kw)
+            return wrapped
+        '''}
+    keys = _variants(tmp_path, files, {'two': None, 'three': ('transform.py', '2 * fn', '3 * fn')}, '''
+        import torch, network
+        print(float(network.Net()(torch.tensor(1.))), extraction_fingerprint(model_config(network.Net())))
+        ''')
+    assert keys['two'][0] == '2.0' and keys['three'][0] == '3.0'
+    assert 'None' not in keys['two'] + keys['three'] and keys['two'][1] != keys['three'][1]
