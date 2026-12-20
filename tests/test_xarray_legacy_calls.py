@@ -116,15 +116,20 @@ def _plain_inputs():
         'neuroid_id': ('neuroid', ['n1'])}, dims=['presentation', 'neuroid'])
     yield xr.DataArray([1., 2.], coords={'x': ('x', [0, 1]), 'model': 'm', 'u': ('x', np.array([1, 2], 'uint8'))},
                        dims=['x'])
+    # object coordinates, as multi_dim_apply builds them: 2022.3.0 gives a level the dtype of its values
+    for values in ([0, 1, 0], [1, None, 2], [True, False, True], [1.5, 2, 3], [1, 'a', 2], ['a', 'b', 'c']):
+        yield xr.DataArray(np.zeros(3), coords={'object_values': ('x', np.array(values, dtype=object)),
+                                                'other': ('x', [0, 1, 2])}, dims=['x'])
+    yield xr.DataArray(np.zeros(3), coords={'object_values': ('x', np.array([0, 1, 2], dtype=object))}, dims=['x'])
 
 
 def _form(assembly):
-    return [(name, str(variable.dtype), variable.dims, variable.values.tolist())
+    return [(name, str(variable.dtype), variable.dims, repr(variable.values.tolist()))  # repr: nan equals nan
             for name, variable in assembly.coords.variables.items()], \
         {name: list(index.names) for name, index in assembly.indexes.items()}
 
 
-@pytest.mark.parametrize('index', range(5))
+@pytest.mark.parametrize('index', range(len(list(_plain_inputs()))))
 def test_later_form_gather_gives_the_base_result(index):
     from brainscore_core.supported_data_standards.brainio.assemblies import (
         _gather_indexes_later_form, gather_indexes, _levels_are_coordinates)

@@ -790,6 +790,94 @@
     ]
    }
   },
+  "construct/object_numbers": {
+   "attrs": {},
+   "class": "NeuroidAssembly",
+   "coords": {
+    "neuroid": [
+     [
+      "neuroid",
+      "text or object",
+      [
+       "n1"
+      ],
+      {}
+     ]
+    ],
+    "presentation": [
+     [
+      "stimulus_id",
+      "text or object",
+      [
+       "a",
+       "b"
+      ],
+      {}
+     ],
+     [
+      "repetition",
+      "int64",
+      [
+       0,
+       1
+      ],
+      {}
+     ]
+    ]
+   },
+   "data": [
+    [
+     "0x0.0p+0"
+    ],
+    [
+     "0x0.0p+0"
+    ]
+   ],
+   "data_dtype": "float64",
+   "dims": [
+    "presentation",
+    "neuroid"
+   ],
+   "index_names": {
+    "neuroid": [
+     "neuroid"
+    ],
+    "presentation": [
+     "stimulus_id",
+     "repetition"
+    ]
+   }
+  },
+  "construct/object_numbers_one_coordinate": {
+   "attrs": {},
+   "class": "DataAssembly",
+   "coords": {
+    "x": [
+     [
+      "x",
+      "text or object",
+      [
+       0,
+       1
+      ],
+      {}
+     ]
+    ]
+   },
+   "data": [
+    "0x1.0000000000000p+0",
+    "0x1.0000000000000p+1"
+   ],
+   "data_dtype": "float64",
+   "dims": [
+    "x"
+   ],
+   "index_names": {
+    "x": [
+     "x"
+    ]
+   }
+  },
   "construct/one_coordinate": {
    "attrs": {},
    "class": "DataAssembly",

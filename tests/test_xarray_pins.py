@@ -155,6 +155,11 @@ def _construction():
                                  'neuroid_id': ('neuroid', ['n1'])}, dims=['presentation', 'neuroid'])
     yield 'construct/scalar_coordinate', DataAssembly([1., 2.], coords={'x': ('x', [0, 1]), 'model': 'm'}, dims=['x'])
     yield 'construct/from_assembly', BehavioralAssembly(neuroids())
+    yield 'construct/object_numbers', NeuroidAssembly(np.zeros((2, 1)), coords={
+        'stimulus_id': ('presentation', ['a', 'b']), 'repetition': ('presentation', np.array([0, 1], dtype=object)),
+        'neuroid_id': ('neuroid', ['n1'])}, dims=['presentation', 'neuroid'])
+    yield 'construct/object_numbers_one_coordinate', DataAssembly(
+        [1., 2.], coords={'repetition': ('x', np.array([0, 1], dtype=object))}, dims=['x'])
 
 
 def _selection():
