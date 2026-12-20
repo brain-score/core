@@ -753,3 +753,33 @@ def test_an_unclassified_callable_on_a_module_is_refused_inside_the_catch(caplog
     with caplog.at_level(logging.WARNING, logger='brainscore_core.extraction_cache'):
         assert extraction_fingerprint(model_config(model)) is None
     assert len(caplog.records) == 1
+
+
+def test_a_cycle_of_wrapped_functions_is_refused(tmp_path, monkeypatch):
+    from brainscore_core.extraction_cache import UncacheableConfiguration
+    (tmp_path / 'cycle_host.py').write_text('class Host:\n    def run(self, x):\n        return x\n')
+    os.utime(tmp_path / 'cycle_host.py', (0, 0))
+    monkeypatch.syspath_prepend(str(tmp_path))
+    import cycle_host
+    first, second = _function('def f(x):\n    return x\n'), _function('def f(x):\n    return -x\n')
+    first.__wrapped__, second.__wrapped__ = second, first
+    monkeypatch.setattr(cycle_host.Host, 'run', first)
+    assert type(implementation_config(cycle_host.Host)[0][1]) is UncacheableConfiguration
+
+
+def test_unreadable_numeric_metadata_is_refused(monkeypatch):
+    from brainscore_core import extraction_cache as cache
+
+    def broken(distribution):
+        raise RuntimeError('broken metadata')
+    monkeypatch.setattr(cache.metadata, 'version', broken)
+    cache._numeric_libraries.cache_clear()
+    try:
+        assert cache.extraction_fingerprint(implementation_config(int)) is None
+    finally:
+        cache._numeric_libraries.cache_clear()
+
+
+def test_an_unreadable_class_namespace_is_refused():
+    from brainscore_core.extraction_cache import UncacheableConfiguration
+    assert type(implementation_config(type('Odd', (), {'__module__': 3}))[0][1]) is UncacheableConfiguration

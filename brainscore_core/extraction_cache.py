@@ -468,16 +468,14 @@ def _process_start():
                 seconds, microseconds = struct.unpack_from('qi', buffer)     # kinfo_proc starts with p_starttime
                 return seconds + microseconds / 1e6
     except Exception:       # no start time: no file digest (FAIL SAFE b)
-        pass
-    return None
+        return None
 
 
 _START = _process_start()
 
 
 def _file_digest(path):
-    """The syntax digest of a file that is not modified after the process started: an earlier import may run
-    its older text (FAIL SAFE b; with no start time, no file is trusted)."""
+    """The syntax digest of a file not modified after the process started (FAIL SAFE b; no start time: none)."""
     if _START is None or os.stat(path).st_mtime > _START:
         raise OSError(f'{path} may differ from the code that the process loaded')
     if path not in _file_digests:
@@ -533,10 +531,11 @@ def _member_functions(value):
 
 def _held(function, held):
     """Whether ``held`` files hold the code of a function; a wrapper of a library decorator by what it wraps."""
-    while type(function) is types.FunctionType and '__wrapped__' in function.__dict__:
-        function = function.__dict__['__wrapped__']
-    if type(function) is not types.FunctionType:
-        raise UncacheableConfiguration(f'cannot tell the code that {_name(function)} wraps')
+    for _ in range(64):     # a longer chain, or a cycle, of __wrapped__ ends in the refusal below
+        if type(function) is types.FunctionType and '__wrapped__' in function.__dict__:
+            function = function.__dict__['__wrapped__']
+    if type(function) is not types.FunctionType or '__wrapped__' in function.__dict__:
+        raise UncacheableConfiguration(f'cannot tell the code that a {_name(type(function))} wraps')
     if os.path.realpath(function.__code__.co_filename) in held:
         return True
     wrapped = [c.cell_contents for c in function.__closure__ or () if type(c.cell_contents) is types.FunctionType]
@@ -563,12 +562,12 @@ def _class_code(cls):
     """The ``_VERSION`` in the class body (never inherited); a library class: its package and version; else the
     syntax of its files and the members they do not hold (with no file: each member and data value). A file
     modified after the process started, or a member it cannot classify: the refusal."""
-    if '_VERSION' in vars(cls):
-        return {'version': vars(cls)['_VERSION']}
-    package = cls.__module__.split('.')[0]
-    if package not in _BRAINSCORE_PACKAGES and _library_version(package) is not None:
-        return {'package': package, 'version': _library_version(package)}
     try:
+        if '_VERSION' in vars(cls):
+            return {'version': vars(cls)['_VERSION']}
+        package = cls.__module__.split('.')[0]
+        if package not in _BRAINSCORE_PACKAGES and _library_version(package) is not None:
+            return {'package': package, 'version': _library_version(package)}
         files = _code_files(cls)
         held, members = {os.path.realpath(file) for _, file in files}, {}
         for name, value in vars(cls).items():
@@ -594,10 +593,13 @@ def implementation_config(cls):
 def _numeric_libraries():
     """The installed numeric libraries and their versions; an absent one has no row."""
     rows = set()
-    for name, distribution in _NUMERIC_LIBRARIES:
-        with suppress(metadata.PackageNotFoundError):       # an absent library has no row
-            rows.add((name, metadata.version(distribution)))
-    return tuple(sorted(rows))
+    try:
+        for name, distribution in _NUMERIC_LIBRARIES:
+            with suppress(metadata.PackageNotFoundError):       # an absent library has no row
+                rows.add((name, metadata.version(distribution)))
+        return tuple(sorted(rows))
+    except Exception as error:      # unreadable metadata: the refusal (FAIL SAFE c)
+        return UncacheableConfiguration(f'cannot read the numeric library versions: {error!r}')
 
 
 _NAME_LIMIT = 255   # bytes of one path component; a file system with a lower limit is not served
