@@ -375,19 +375,23 @@ def wrapper_config(wrapper, fields):
             'model': model_config(wrapper._model)}
 
 
+def _loaded_code(cls):
+    return {name: member.__code__ for name, member in vars(cls).items() if inspect.isfunction(member)}
+
+
+def _class_code(cls):
+    """The code part of one class: the ``_VERSION`` in its own body (never inherited), else its source."""
+    if '_VERSION' in vars(cls):
+        return {'version': vars(cls)['_VERSION']}
+    try:
+        return inspect.getsource(cls)
+    except (OSError, TypeError):
+        return _loaded_code(cls)
+
+
 def implementation_config(cls):
     """Include inherited extraction code, including notebook-defined subclasses."""
-    implementations = []
-    for base in cls.__mro__:
-        if base is object:
-            continue
-        try:
-            code = inspect.getsource(base)
-        except (OSError, TypeError):
-            code = {name: member.__code__ for name, member in vars(base).items()
-                    if inspect.isfunction(member)}
-        implementations.append((_name(base), code))
-    return implementations
+    return [(_name(base), _class_code(base)) for base in cls.__mro__ if base is not object]
 
 
 _NAME_LIMIT = 255   # bytes of one path component; a file system with a lower limit is not served
