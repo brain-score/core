@@ -199,7 +199,7 @@ def test_code_with_no_stable_file_is_keyed_by_its_loaded_code(tmp_path, monkeypa
     assert fingerprint(implementation_config(late_toy.Late)) != before
 
 
-def test_a_method_that_another_file_defines_is_keyed_by_its_loaded_code(tmp_path, monkeypatch):
+def test_a_method_that_another_file_defines_adds_its_loaded_code_to_the_digest(tmp_path, monkeypatch):
     (tmp_path / 'host_toy.py').write_text('class Host:\n    def run(self, x):\n        return x\n')
     (tmp_path / 'guest_toy.py').write_text('def run(self, x):\n    return -x\n')
     for path in tmp_path.iterdir():
@@ -207,9 +207,11 @@ def test_a_method_that_another_file_defines_is_keyed_by_its_loaded_code(tmp_path
     monkeypatch.syspath_prepend(str(tmp_path))
     import guest_toy
     import host_toy
-    assert 'syntax' in implementation_config(host_toy.Host)[0][1]
+    code = implementation_config(host_toy.Host)[0][1]
+    assert 'syntax' in code and code['loaded'] == {}
     monkeypatch.setattr(host_toy.Host, 'run', guest_toy.run)
-    assert implementation_config(host_toy.Host)[0][1]['run'] is guest_toy.run.__code__
+    patched = implementation_config(host_toy.Host)[0][1]
+    assert patched['syntax'] == code['syntax'] and patched['loaded'] == {'run': guest_toy.run}
 
 
 def test_a_method_that_a_library_decorator_wraps_is_keyed_by_the_file_of_the_class(tmp_path):
@@ -497,3 +499,28 @@ def test_a_setting_only_in_a_closure_of_a_method_is_not_in_the_key():
     from brainscore_core.extraction_cache import fingerprint
     assert fingerprint(implementation_config(_pooled_export(None))) == fingerprint(
         implementation_config(_pooled_export(4)))
+
+
+def test_a_dataclass_in_a_plugin_folder_keeps_the_digest_of_the_folder(tmp_path):
+    """A member with no file (the generated ``__init__``) does not drop the digest of the folder."""
+    plugin = {**PLUGIN, 'toy/models/net/model.py': '''
+        import dataclasses
+        from .helpers import scale
+
+
+        @dataclasses.dataclass
+        class Net:
+            factor: int = 1
+
+            def forward(self, x):
+                return scale(x)
+        '''}
+    keys = _variants(tmp_path, plugin, {
+        'plain': None,
+        'helper': ('toy/models/net/helpers.py', '2 * x', '3 * x'),
+    }, '''
+        import toy.models.net as m
+        assert 'syntax' in implementation_config(m.Net)[0][1]
+        print(fingerprint(implementation_config(m.Net)))
+        ''')
+    assert keys['helper'] != keys['plain']

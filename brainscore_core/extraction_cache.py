@@ -435,7 +435,8 @@ def _file_digest(path):
 
 def _code_files(cls):
     """(name, path) of the files that hold a class: each ``.py`` file of its plugin folder
-    (``<package>.models.<name>``) except ``test.py``, else its own file."""
+    (``<package>.models.<name>``) except ``test.py``, else its own file; and the members whose code
+    is not in these files (a generated ``__init__``, a method from another file)."""
     path = Path(inspect.getsourcefile(cls))
     inspect.getsource(cls)          # the file defines the class (not exec, not type())
     parts = cls.__module__.split('.')
@@ -448,10 +449,8 @@ def _code_files(cls):
     else:
         files = [(path.name, path)]
     held = {os.path.realpath(file) for _, file in files}
-    for member in vars(cls).values():
-        if not _held(member, held):
-            raise OSError(f'{member} is not defined in the files of {_name(cls)}')
-    return files
+    return files, {name: inspect.unwrap(getattr(member, '__func__', member)) for name, member in vars(cls).items()
+                   if not _held(member, held)}
 
 
 def _held(member, held):
@@ -479,15 +478,17 @@ def _library_version(package):
 def _class_code(cls):
     """The code part of one class. The ``_VERSION`` in its own body (never inherited); a class of a
     library (a package with a version that is not a Brain-Score package): the package and its version;
-    other code: the syntax of its files with the Python minor version; no stable file: the loaded code."""
+    other code: the syntax of its files with the Python minor version, and the loaded members that the
+    files do not hold; no stable file: the loaded code."""
     if '_VERSION' in vars(cls):
         return {'version': vars(cls)['_VERSION']}
     package = cls.__module__.split('.')[0]
     if package not in _BRAINSCORE_PACKAGES and _library_version(package) is not None:
         return {'package': package, 'version': _library_version(package)}
     try:
-        return {'syntax': [(name, _file_digest(file)) for name, file in _code_files(cls)],
-                'python': '%d.%d' % sys.version_info[:2]}
+        files, members = _code_files(cls)
+        return {'syntax': [(name, _file_digest(file)) for name, file in files],
+                'python': '%d.%d' % sys.version_info[:2], 'loaded': members}
     except Exception:       # never raise while a key is built: the loaded code keys it
         return {name: member.__code__ for name, member in vars(cls).items() if inspect.isfunction(member)}
 
