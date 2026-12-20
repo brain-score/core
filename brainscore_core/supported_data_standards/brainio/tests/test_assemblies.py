@@ -474,7 +474,10 @@ class TestDask:
 
 def test_repr(brainio_home_session):
     assy_hvm = MJ2015
-    repr_hvm = repr(assy_hvm)
+    # Later xarray shows each MultiIndex level as its own coordinate row and stops after display_max_rows rows;
+    # xarray 2022.3.0 showed the levels inside their MultiIndex row. Show all rows on both.
+    with xr.set_options(display_max_rows=1000):
+        repr_hvm = repr(assy_hvm)
     assert "neuroid" in repr_hvm
     assert "presentation" in repr_hvm
     assert "256" in repr_hvm
