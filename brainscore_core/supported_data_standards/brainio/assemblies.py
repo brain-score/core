@@ -513,6 +513,20 @@ def _without_indexes(assembly):
 
 def gather_indexes(assembly):
     """This is only necessary as long as xarray cannot persist MultiIndex to netCDF.  """
+    if _levels_are_coordinates():
+        return _gather_indexes_later_form(assembly)
+    coords_d = {}
+    for dim in assembly.dims:
+        coord_names = list(get_metadata(assembly, dims=(dim,), names_only=True, include_indexes=False, include_levels=False))
+        if coord_names:
+            coords_d[dim] = coord_names
+    if coords_d:
+        assembly = assembly.set_index(append=True, **coords_d)
+    return assembly
+
+
+def _gather_indexes_later_form(assembly):
+    """`gather_indexes` on later xarray, with the result of xarray 2022.3.0."""
     for dim in dict.fromkeys(assembly.dims):
         coord_names = list(get_metadata(assembly, dims=(dim,), names_only=True, include_indexes=False, include_levels=False))
         if len(coord_names) == 1 and dim not in assembly.indexes:

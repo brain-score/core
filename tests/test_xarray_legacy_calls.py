@@ -102,3 +102,33 @@ def test_later_form_time_bins_refuse_a_coordinate_with_a_level_name(monkeypatch)
     assembly = DataAssembly([1, 2], dims='x', coords={'time_bin_start': 42})
     with pytest.raises(ValueError, match='time_bin_start'):
         repeat_over_time_bins(assembly, [(1, 2), (2, 3)])
+
+
+def _plain_inputs():
+    import pandas as pd
+    yield xr.DataArray(np.zeros((2, 2)), coords={'stimulus_id': ('presentation', ['a', 'b']),
+                                                 'repetition': ('presentation', [0, 1]),
+                                                 'neuroid_id': ('neuroid', ['n1', 'n2'])}, dims=['presentation', 'neuroid'])
+    yield xr.DataArray([1, 2, 3], coords={'y': ('x', [10, 20, 30])}, dims=['x'])
+    yield xr.DataArray([1, 2, 3], coords={'x': [10, 20, 30], 'label': ('x', ['a', 'b', 'c'])}, dims=['x'])
+    yield xr.DataArray(np.ones((2, 1)), coords={
+        'presentation': pd.MultiIndex.from_arrays([['s1', 's2']], names=['stimulus_id']),
+        'neuroid_id': ('neuroid', ['n1'])}, dims=['presentation', 'neuroid'])
+    yield xr.DataArray([1., 2.], coords={'x': ('x', [0, 1]), 'model': 'm', 'u': ('x', np.array([1, 2], 'uint8'))},
+                       dims=['x'])
+
+
+def _form(assembly):
+    return [(name, str(variable.dtype), variable.dims, variable.values.tolist())
+            for name, variable in assembly.coords.variables.items()], \
+        {name: list(index.names) for name, index in assembly.indexes.items()}
+
+
+@pytest.mark.parametrize('index', range(5))
+def test_later_form_gather_gives_the_base_result(index):
+    from brainscore_core.supported_data_standards.brainio.assemblies import (
+        _gather_indexes_later_form, gather_indexes, _levels_are_coordinates)
+    if _levels_are_coordinates():
+        pytest.skip('compares with the 2022.3.0 form')
+    plain = list(_plain_inputs())[index]
+    assert _form(_gather_indexes_later_form(plain)) == _form(gather_indexes(plain))
