@@ -709,7 +709,7 @@ def repeat_over_time_bins(assembly, time_bins: Optional[Sequence[Tuple[int, int]
     import xarray as xr
 
     plain = xr.DataArray(assembly)
-    stacked = xr.concat([plain] * len(bins), dim='time_bin')
+    stacked = xr.concat([plain] * len(bins), dim='time_bin', coords='different', compat='equals', join='outer')
     stacked = stacked.assign_coords(time_bin=pd.MultiIndex.from_tuples(
         bins, names=['time_bin_start', 'time_bin_end']))
     return type(assembly)(stacked)

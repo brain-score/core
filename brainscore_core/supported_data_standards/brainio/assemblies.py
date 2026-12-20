@@ -353,7 +353,9 @@ class GroupbyError(Exception):
 
 def merge_data_arrays(data_arrays):
     # https://stackoverflow.com/a/50125997/2225200
-    merged = xr.merge((data_array.rename('z') for data_array in data_arrays))['z'].rename(None)
+    # the arguments of xarray 2022.3.0, written out: later xarray changes the defaults
+    merged = xr.merge((data_array.rename('z') for data_array in data_arrays),
+                      compat='no_conflicts', join='outer')['z'].rename(None)
     # ensure same class
     return type(data_arrays[0])(merged)
 
