@@ -171,8 +171,20 @@ def test_later_form_refuses_a_coordinate_named_as_another_dimension(dims, refuse
 
 
 def test_score_sel_takes_a_series_of_indexers():
+    """Score.sel gives what plain DataArray.sel gives for a Series of indexers."""
     import pandas as pd
-    result = Score([1, 2], dims='x', coords={'x': [0, 1]}).sel(pd.Series({'x': 1}))
+    from brainscore_core.supported_data_standards.brainio.assemblies import _levels_are_coordinates
+    indexers = pd.Series({'x': 1})
+    score = Score([1, 2], dims='x', coords={'x': [0, 1]})
+    if _levels_are_coordinates():
+        # Later xarray itself refuses a Series: either_dict_or_kwargs compares the indexers with {}, which gives a
+        # Series of truth values. Score.sel passes the same error on, and its later-form step runs for a mapping.
+        with pytest.raises(ValueError, match='truth value of a Series'):
+            xr.DataArray(score).sel(indexers)
+        with pytest.raises(ValueError, match='truth value of a Series'):
+            score.sel(indexers)
+        indexers = indexers.to_dict()
+    result = score.sel(indexers)
     assert type(result) is Score and result.item() == 2 and result['x'].item() == 1
 
 
