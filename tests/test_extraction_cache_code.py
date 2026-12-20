@@ -185,9 +185,14 @@ def test_code_with_no_file_is_keyed_by_its_members_and_a_file_modified_later_is_
     namespace = {}
     exec('class Made:\n    def run(self, x):\n        return x + 1\n', namespace)
     assert implementation_config(namespace['Made'])[0][1]['loaded'] == {'run': [namespace['Made'].run]}
-    assert implementation_config(type('Typed', (), {'factor': 2}))[0][1]['loaded'] == {'factor': 2}
-    assert fingerprint(implementation_config(type('Typed', (), {'factor': 2}))) != fingerprint(
-        implementation_config(type('Typed', (), {'factor': 3})))
+    exec("Typed = type('Typed', (), {'factor': 2})\nOther = type('Typed', (), {'factor': 3})", notebook := {
+        '__name__': 'notebook'})
+    namespace.update(notebook)
+    assert implementation_config(namespace['Typed'])[0][1]['loaded'] == {'factor': 2}
+    typed, other = (fingerprint(implementation_config(namespace[name])) for name in ('Typed', 'Other'))
+    assert typed != other
+    # made by type() in a module that has a file, which does not define it: the refusal
+    assert type(implementation_config(type('Typed', (), {'factor': 2}))[0][1]) is UncacheableConfiguration
 
     (tmp_path / 'late_toy.py').write_text('class Late:\n    def run(self, x):\n        return x\n')
     monkeypatch.syspath_prepend(str(tmp_path))

@@ -473,10 +473,11 @@ def _code_files(cls):
     """(name, path) of the files that hold a class: each ``.py`` file of its plugin folder
     (``<package>.models.<name>``) except ``test.py``, else its own file; none for a class with no file."""
     try:
-        path = Path(inspect.getsourcefile(cls))
-        inspect.getsource(cls)          # the file defines the class (not exec, not type())
-    except (OSError, TypeError):
+        path = inspect.getsourcefile(cls)
+    except TypeError:       # the module of the class has no file (a notebook, exec): its members
         return []
+    inspect.getsource(cls)          # raises if the file does not define the class: the refusal
+    path = Path(path)
     parts = cls.__module__.split('.')
     plugin = sys.modules.get('.'.join(parts[:3])) if len(parts) > 2 and parts[1] == 'models' else None
     folders = list(_namespace(plugin).get('__path__', ()))
@@ -512,8 +513,7 @@ def _held(function, held):
         raise UncacheableConfiguration(f'cannot tell the code that {_name(function)} wraps')
     if os.path.realpath(function.__code__.co_filename) in held:
         return True
-    wrapped = [cell.cell_contents for cell in function.__closure__ or ()
-               if type(cell.cell_contents) is types.FunctionType]
+    wrapped = [c.cell_contents for c in function.__closure__ or () if type(c.cell_contents) is types.FunctionType]
     package = (function.__module__ or '').split('.')[0]
     return (package not in _BRAINSCORE_PACKAGES and _library_version(package) is not None and bool(wrapped)
             and all(_held(item, held) for item in wrapped))
