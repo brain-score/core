@@ -299,6 +299,208 @@
    }
   }
  },
+ "coordinate_order": {
+  "concat/neuroid": [
+   "stimulus_id",
+   "repetition",
+   "neuroid_id",
+   "region"
+  ],
+  "concat/presentation": [
+   "stimulus_id",
+   "repetition",
+   "neuroid_id",
+   "region"
+  ],
+  "concat_neuroid_assemblies/xarray": [
+   "stimulus_id",
+   "repetition",
+   "neuroid_id",
+   "region"
+  ],
+  "construct/dimension_coordinate_and_coordinate": [
+   "x_level_0",
+   "label"
+  ],
+  "construct/from_assembly": [
+   "stimulus_id",
+   "repetition",
+   "object_name",
+   "neuroid_id",
+   "region"
+  ],
+  "construct/object_numbers": [
+   "stimulus_id",
+   "repetition",
+   "neuroid"
+  ],
+  "construct/object_numbers_one_coordinate": [
+   "x"
+  ],
+  "construct/one_coordinate": [
+   "x"
+  ],
+  "construct/one_level_multiindex": [
+   "stimulus_id",
+   "neuroid"
+  ],
+  "construct/scalar_coordinate": [
+   "x",
+   "model"
+  ],
+  "construct/text_one_coordinate": [
+   "presentation"
+  ],
+  "construct/two_multiindexes": [
+   "stimulus_id",
+   "repetition",
+   "object_name",
+   "neuroid_id",
+   "region"
+  ],
+  "edge/empty_selection": [
+   "stimulus_id",
+   "repetition",
+   "object_name",
+   "neuroid_id",
+   "region"
+  ],
+  "edge/level_named_as_own_dimension": [
+   "x_level_0",
+   "y"
+  ],
+  "edge/repeated_value_sel": [
+   "repetition",
+   "object_name",
+   "neuroid_id",
+   "region"
+  ],
+  "groupby/level_mean": [
+   "stimulus_id",
+   "repetition",
+   "object_name",
+   "region"
+  ],
+  "groupby/level_one_group": [
+   "stimulus_id",
+   "repetition",
+   "object_name",
+   "region"
+  ],
+  "isel/list": [
+   "stimulus_id",
+   "repetition",
+   "object_name",
+   "neuroid_id",
+   "region"
+  ],
+  "isel/scalar": [
+   "stimulus_id",
+   "repetition",
+   "object_name",
+   "neuroid"
+  ],
+  "merge_data_arrays/neuroid_halves": [
+   "neuroid_id",
+   "region",
+   "stimulus_id",
+   "repetition"
+  ],
+  "multi_dim_apply/mean": [
+   "stimulus_id",
+   "repetition",
+   "object_name",
+   "neuroid_id",
+   "region"
+  ],
+  "multi_groupby/one_coordinate_mean": [
+   "neuroid_id",
+   "region",
+   "stimulus_id"
+  ],
+  "multi_groupby/two_coordinates_mean": [
+   "neuroid_id",
+   "region",
+   "object_name",
+   "stimulus_id"
+  ],
+  "multisel/level_three_levels": [
+   "repetition",
+   "object_name",
+   "neuroid_id",
+   "region",
+   "stimulus_id"
+  ],
+  "multisel/level_two_levels": [
+   "stimulus_id",
+   "repetition",
+   "neuroid_id",
+   "region"
+  ],
+  "multisel/two_dimensions": [
+   "repetition",
+   "object_name",
+   "neuroid_id",
+   "region",
+   "stimulus_id"
+  ],
+  "repeat_over_time_bins/two_bins": [
+   "stimulus_id",
+   "repetition",
+   "neuroid_id",
+   "region",
+   "time_bin_start",
+   "time_bin_end"
+  ],
+  "repeated_dimension/construct": [
+   "stimulus_id",
+   "object_name"
+  ],
+  "repeated_dimension/subset": [
+   "stimulus_id",
+   "object_name"
+  ],
+  "reset_then_set/presentation": [
+   "neuroid_id",
+   "region",
+   "object_name",
+   "stimulus_id",
+   "repetition"
+  ],
+  "sel/dimension_coordinate": [
+   "x"
+  ],
+  "sel/level_three_levels": [
+   "repetition",
+   "object_name",
+   "neuroid_id",
+   "region"
+  ],
+  "sel/level_two_levels": [
+   "stimulus_id",
+   "repetition",
+   "neuroid_id"
+  ],
+  "sel/two_levels_of_three": [
+   "object_name",
+   "neuroid_id",
+   "region"
+  ],
+  "subset/one_level": [
+   "stimulus_id",
+   "repetition",
+   "object_name",
+   "neuroid_id",
+   "region"
+  ],
+  "subset/two_dimensions": [
+   "stimulus_id",
+   "repetition",
+   "object_name",
+   "neuroid_id",
+   "region"
+  ]
+ },
  "errors": {
   "groupby_empty": "ValueError",
   "level_named_as_other_dimension": "ValueError",
@@ -3947,6 +4149,82 @@
      ]
     }
    }
+  }
+ },
+ "round_trip_order": {
+  "index_and_coordinate_dimension": {
+   "file": [
+    "x_level_0",
+    "label",
+    "stimulus_id",
+    "repetition",
+    "data"
+   ],
+   "loaded": [
+    "stimulus_id",
+    "repetition",
+    "filename",
+    "object_name",
+    "size_degrees",
+    "x_level_0",
+    "label"
+   ]
+  },
+  "neuroid_merge_loader": {
+   "file": [
+    "stimulus_id",
+    "repetition",
+    "neuroid_id",
+    "region",
+    "data"
+   ],
+   "loaded": [
+    "stimulus_id",
+    "repetition",
+    "filename",
+    "object_name",
+    "size_degrees",
+    "neuroid_id",
+    "region"
+   ]
+  },
+  "one_index_dimension": {
+   "file": [
+    "x_",
+    "stimulus_id",
+    "repetition",
+    "data"
+   ],
+   "loaded": [
+    "stimulus_id",
+    "repetition",
+    "filename",
+    "object_name",
+    "size_degrees",
+    "x"
+   ]
+  },
+  "property_reference_loader": {
+   "file": [
+    "neuroid_id",
+    "region",
+    "data"
+   ],
+   "loaded": [
+    "neuroid_id",
+    "region"
+   ]
+  },
+  "spikes_group_loader": {
+   "file": [
+    "stimulus_id",
+    "neuroid_id",
+    "data"
+   ],
+   "loaded": [
+    "stimulus_id",
+    "neuroid_id"
+   ]
   }
  },
  "score_division_attrs": [],

@@ -6,10 +6,11 @@ tests show each place where a result differs from the frozen one.
 
 Each case is described in one form for each xarray: the class, the dimensions, the index names of each
 dimension, the coordinates and levels as ``walk_coords`` gives them (name, dtype, values, attributes), in
-their order within each dimension, the data with its dtype, and the attributes. The order of coordinates
-across different dimensions is not compared: it is the internal order of the indexes of xarray, which no
-code of ours reads. Text values are compared, not their dtype (object on 2022.3.0, unicode later). Floats
-are stored as hex text, so that a comparison is bit for bit.
+their order within each dimension, the data with its dtype, and the attributes. The order of all coordinates
+across the dimensions (``list(coords)`` order, which tests in unified compare between two paths) and the
+variable order of written files are pinned separately, with the differences of later xarray stated. Text
+values are compared, not their dtype (object on 2022.3.0, unicode later). Floats are stored as hex text, so
+that a comparison is bit for bit.
 """
 import json
 import pickle
@@ -87,6 +88,16 @@ def describe(assembly):
         'data_dtype': str(assembly.dtype),
         'attrs': _attrs(assembly.attrs),
     }
+
+
+def coordinate_order(assembly):
+    """The names of all coordinates and levels in their order across all dimensions."""
+    return [name for name, _, _ in walk_coords(assembly)]
+
+
+def file_order(path):
+    with netCDF4.Dataset(path) as dataset:
+        return list(dataset.variables)
 
 
 def file_variables(path, values=True):
@@ -233,6 +244,10 @@ def all_descriptions():
     return {name: describe(result) for cases in CASES for name, result in cases()}
 
 
+def all_orders():
+    return {name: coordinate_order(result) for cases in CASES for name, result in cases()}
+
+
 def _round_trip(tmp_path):
     """Write each assembly with ``write_netcdf`` and load it with the loader of its class."""
     stimuli = stimulus_set()
@@ -254,9 +269,11 @@ def _round_trip(tmp_path):
     for name, (cls, assembly) in cases.items():
         path = tmp_path / f'{name}.nc'
         write_netcdf(assembly, path)
+        written = file_order(path)  # before the lazy load, which holds the file open
         loaded = cls.from_files(path, stimulus_set_identifier='pins', stimulus_set=stimuli)
         results[name] = {'file': file_variables(path), 'loaded': describe(loaded),
-                         'attrs': sorted(key for key in loaded.attrs)}
+                         'attrs': sorted(key for key in loaded.attrs),
+                         'order': {'file': written, 'loaded': coordinate_order(loaded)}}
     spikes = SpikeTimesAssembly([1., 2., 3.], coords={'stimulus_id': ('event', ['a', 'b', 'c']),
                                                       'neuroid_id': ('event', ['n1', 'n1', 'n2'])}, dims=['event'])
     meta = MetadataAssembly([5., 6.], coords={'stimulus_id': ('event', ['a', 'b']),
@@ -264,10 +281,12 @@ def _round_trip(tmp_path):
     path = tmp_path / 'spikes.nc'
     write_netcdf(spikes, path)
     write_netcdf(meta, path, append=True, group='trials')
+    written = file_order(path)
     loaded = SpikeTimesAssembly.from_files(path, stimulus_set_identifier='pins', stimulus_set=stimuli)
     results['spikes_group_loader'] = {'file': file_variables(path), 'loaded': describe(loaded),
                                       'group': describe(loaded.attrs['trials']),
-                                      'attrs': sorted(key for key in loaded.attrs)}
+                                      'attrs': sorted(key for key in loaded.attrs),
+                                      'order': {'file': written, 'loaded': coordinate_order(loaded)}}
     return results
 
 
@@ -323,25 +342,108 @@ def descriptions():
     return all_descriptions()
 
 
+@pytest.fixture(scope='module')
+def orders():
+    return all_orders()
+
+
+def _later():
+    from brainscore_core.supported_data_standards.brainio.assemblies import _levels_are_coordinates
+    return _levels_are_coordinates()
+
+
 # Later xarray keeps a MultiIndex level that plain sel or isel fixes to one value as a scalar coordinate;
 # xarray 2022.3.0 removed it (sel) or kept only the tuple of the MultiIndex (isel). Core repairs this in multisel
-# and Score.sel; the callers of plain sel and isel repair their own sites. Strict, so that a repair shows.
-LATER_XARRAY_DIFFERS = {'sel/level_two_levels', 'sel/level_three_levels', 'sel/two_levels_of_three', 'isel/scalar',
-                        'edge/repeated_value_sel'}
+# and Score.sel; the callers of plain sel and isel repair their own sites. On later xarray these cases must hold
+# exactly these extra scalar levels (so that a repair shows) and equal the pin in all other fields.
+LATER_EXTRA_SCALARS = {
+    'sel/level_two_levels': ['region'],
+    'sel/level_three_levels': ['stimulus_id'],
+    'sel/two_levels_of_three': ['repetition', 'stimulus_id'],
+    'isel/scalar': ['neuroid_id', 'region'],
+    'edge/repeated_value_sel': ['stimulus_id'],
+}
 
 
-def _operation_params():
-    from brainscore_core.supported_data_standards.brainio.assemblies import _levels_are_coordinates
-    expected_failure = pytest.mark.xfail(
-        condition=_levels_are_coordinates(), strict=True,
-        reason='later xarray keeps a level fixed by plain sel or isel as a scalar coordinate')
-    return [pytest.param(name, marks=expected_failure) if name in LATER_XARRAY_DIFFERS else name
-            for name in _case_names()]
+def _without_later_scalars(description, name):
+    extra = LATER_EXTRA_SCALARS.get(name)
+    if not extra or not _later():
+        return description
+    scalars = description['coords'].get('', [])
+    assert sorted(entry[0] for entry in scalars if entry[0] in extra) == extra, \
+        f'{name}: later xarray no longer keeps {extra}; remove the case from LATER_EXTRA_SCALARS'
+    coords = {dims: entries for dims, entries in description['coords'].items() if dims != ''}
+    rest = [entry for entry in scalars if entry[0] not in extra]
+    if rest:
+        coords[''] = rest
+    return {**description, 'coords': coords}
 
 
-@pytest.mark.parametrize('name', _operation_params())
+@pytest.mark.parametrize('name', _case_names())
 def test_operation(pins, descriptions, name):
-    assert descriptions[name] == pins['operations'][name]
+    assert _without_later_scalars(descriptions[name], name) == pins['operations'][name]
+
+
+# The order across dimensions on later xarray, where it is not the order of 2022.3.0: merge puts the
+# coordinates of the dimensions in the order of the inputs, where 2022.3.0 put the aligned (reindexed) ones first.
+LATER_ORDER = {'merge_data_arrays/neuroid_halves': ['stimulus_id', 'repetition', 'neuroid_id', 'region']}
+
+
+@pytest.mark.parametrize('name', _case_names())
+def test_coordinate_order(pins, orders, name):
+    expected, order = pins['coordinate_order'][name], orders[name]
+    if _later():
+        order = [entry for entry in order if entry not in LATER_EXTRA_SCALARS.get(name, ())]
+        if name in LATER_ORDER:
+            assert LATER_ORDER[name] != expected
+            expected = LATER_ORDER[name]
+    assert order == expected
+
+
+def _whole_blocks(order, groups):
+    """``order`` holds the names of each group, as one block, in the order of the group."""
+    blocks = [[entry[0] for entry in entries] for entries in groups.values()]
+    assert sorted(order) == sorted(name for block in blocks for name in block)
+    for block in blocks:
+        start = order.index(block[0])
+        assert order[start:start + len(block)] == block
+
+
+# On later xarray, reset_index gives the levels in the order of its index dictionary, so a written file may hold
+# the blocks of its dimensions in another order. The names, and the order within each block, stay.
+LATER_FILE_BLOCKS = {'index_and_coordinate_dimension'}
+
+
+def test_round_trip_order(pins, tmp_path):
+    actual = {name: result['order'] for name, result in _round_trip(tmp_path).items()}
+    expected = pins['round_trip_order']
+    if _later():
+        for name in LATER_FILE_BLOCKS:
+            _whole_blocks(actual[name]['file'], pins['round_trip'][name]['file'])
+            _whole_blocks(actual[name]['loaded'], pins['round_trip'][name]['loaded']['coords'])
+            actual[name] = expected[name]
+    assert actual == expected
+
+
+def test_later_checks_accept_only_the_stated_difference(monkeypatch, pins):
+    """The later-form checks, on descriptions made in the later form from the frozen ones."""
+    from brainscore_core.supported_data_standards.brainio import assemblies
+    monkeypatch.setattr(assemblies, '_levels_are_coordinates', lambda: True)
+    for name, extra in LATER_EXTRA_SCALARS.items():
+        pin = pins['operations'][name]
+        later = json.loads(json.dumps(pin))
+        later['coords'].setdefault('', []).extend([level, 'text or object', 'v', {}] for level in extra)
+        assert _without_later_scalars(later, name) == pin
+        with pytest.raises(AssertionError):  # a repair in the callers shows
+            _without_later_scalars(pin, name)
+        later['data_dtype'] = 'float32'
+        assert _without_later_scalars(later, name) != pin
+    groups = pins['round_trip']['index_and_coordinate_dimension']['file']
+    _whole_blocks(['stimulus_id', 'repetition', 'x_level_0', 'label', 'data'], groups)
+    with pytest.raises(AssertionError):
+        _whole_blocks(['stimulus_id', 'x_level_0', 'repetition', 'label', 'data'], groups)
+    with pytest.raises(AssertionError):
+        _whole_blocks(['repetition', 'stimulus_id', 'x_level_0', 'label', 'data'], groups)
 
 
 def test_no_case_without_pin(pins):
@@ -349,7 +451,9 @@ def test_no_case_without_pin(pins):
 
 
 def test_round_trip(pins, tmp_path):
-    assert _round_trip(tmp_path) == pins['round_trip']
+    actual = {name: {key: value for key, value in result.items() if key != 'order'}
+              for name, result in _round_trip(tmp_path).items()}
+    assert actual == pins['round_trip']
 
 
 def test_committed_files(pins):
@@ -402,10 +506,14 @@ def test_error_type(pins, name):
 if __name__ == '__main__' and sys.argv[1:] == ['--write']:
     import tempfile
     with tempfile.TemporaryDirectory() as folder:
+        trips = _round_trip(Path(folder))
         frozen = {
             'versions': {'xarray': xr.__version__, 'numpy': np.__version__, 'pandas': pd.__version__},
             'operations': all_descriptions(),
-            'round_trip': _round_trip(Path(folder)),
+            'round_trip': {name: {key: value for key, value in result.items() if key != 'order'}
+                           for name, result in trips.items()},
+            'round_trip_order': {name: result['order'] for name, result in trips.items()},
+            'coordinate_order': all_orders(),
             'committed_files': _committed_files(),
             'scores': _scores(),
             'score_division_attrs': _score_division_attrs(),
