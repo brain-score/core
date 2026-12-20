@@ -397,16 +397,16 @@ def _module_function(value, modules):
     state is then not in the key."""
     receiver = modules.get(id(value.__self__)) if inspect.ismethod(value) else None
     function = value if receiver is None else value.__func__
-    try:
+    try:        # no attribute lookup on a held value: its class can run any code there
         held = ([cell.cell_contents for cell in function.__closure__ or ()] + list(function.__defaults__ or ())
                 + list((function.__kwdefaults__ or {}).values()))
-    except ValueError:      # an empty closure cell
-        held = [function]
-    if any(id(item) in modules or id(getattr(item, '__self__', None)) in modules or item is function
-           for item in held):
-        return receiver, UncacheableConfiguration(f'{function.__qualname__} on a model module holds the model; '
-                                                  'store a function that takes the module as an argument')
-    return receiver, function
+        if not any(id(item) in modules or item is function or (inspect.ismethod(item) and id(item.__self__) in modules)
+                   for item in held):
+            return receiver, function
+        reason = 'holds the model; store a function that takes the module as an argument'
+    except Exception as error:      # an empty closure cell, or another error: refused inside the catch
+        reason = f'cannot be read: {error!r}'
+    return receiver, UncacheableConfiguration(f'{function.__qualname__} on a model module {reason}')
 
 
 def wrapper_config(wrapper, fields):

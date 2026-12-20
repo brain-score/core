@@ -564,3 +564,28 @@ def test_a_docstring_that_the_code_also_reads_stays_in_the_key():
     three = _function('def f(x):\n    "3"\n    return x * int("3")\n')
     assert (two(1), three(1)) == (2, 3)
     assert fingerprint(two) != fingerprint(three)
+
+
+def _options_forward(module, options, holds_module):
+    if holds_module:
+        original = module.forward
+        return lambda x: original(x) * options.scale
+    return lambda x: x * options.scale
+
+
+@pytest.mark.parametrize('holds_module', [True, False])
+def test_a_captured_value_with_any_attribute_lookup_does_not_raise(holds_module, caplog):
+    """Probe E with a captured mapping whose attribute lookup raises KeyError: the configuration is
+    built; the key is refused with one warning if the function holds the module, else it is a key."""
+    import logging
+    import torch
+    from brainscore_core.extraction_cache import extraction_fingerprint, model_config
+
+    class Options(dict):
+        __getattr__ = dict.__getitem__
+    model = torch.nn.Identity()
+    model.forward = _options_forward(model, Options(scale=2), holds_module)
+    assert model(torch.tensor(1.)) == 2
+    with caplog.at_level(logging.WARNING, logger='brainscore_core.extraction_cache'):
+        key = extraction_fingerprint(model_config(model))
+    assert (key is None) == holds_module and len(caplog.records) == int(holds_module)
