@@ -557,7 +557,24 @@ def _gather_indexes_later_form(assembly):
             name, = coord_names
             assembly = assembly.assign_coords({dim: (dim, pd.Index(assembly.coords[name].values))}).drop_vars(name)
         elif coord_names:
+            assembly = _with_level_dtypes(assembly, coord_names)
             assembly = assembly.set_index(append=True, **{dim: coord_names})
+    return assembly
+
+
+def _with_level_dtypes(assembly, names):
+    """
+    xarray 2022.3.0 built each MultiIndex level through pd.Categorical, which gives an object coordinate the dtype
+    of its values (int64 for integers); later xarray keeps the object dtype. Give such a coordinate the values of
+    pd.Categorical, which are the level values of xarray 2022.3.0.
+    """
+    for name in names:
+        variable = assembly.coords[name].variable
+        if variable.dtype != object:
+            continue
+        values = np.asarray(pd.Categorical(variable.values))
+        if values.dtype != object:
+            assembly = assembly.assign_coords({name: variable.copy(data=values)})
     return assembly
 
 
