@@ -51,6 +51,17 @@ def is_fastpath(*args, **kwargs):
     return ("fastpath" in kwargs and kwargs["fastpath"]) or (len(args) >= n and args[n-1])
 
 
+def _refuse_dimension_names(assembly):
+    """
+    Refuse a coordinate with the name of a dimension that is not its only dimension, as the constructor of
+    xarray 2022.3.0 did. Later xarray accepts it, and a selection by that name is then ambiguous.
+    """
+    for name, variable in assembly.coords.variables.items():
+        if name in assembly.dims and variable.dims != (name,):
+            raise ValueError(f"coordinate {name!r} is a DataArray dimension, but it has the dimensions "
+                             f"{variable.dims!r} rather than ({name!r},)")
+
+
 class DataPoint(object):
     """A DataPoint represents one value, usually a recording from one neuron or node,
     in response to one presentation of a stimulus.  """
@@ -78,6 +89,8 @@ class DataAssembly(DataArray):
             # We take advantage of the almost-idempotence of DataArray.__init__ to gather indexes on a temporary
             # object and then initialize self with that.
             temp = DataArray(*args, **kwargs)
+            if _levels_are_coordinates():
+                _refuse_dimension_names(temp)
             temp = gather_indexes(temp)
             super(DataAssembly, self).__init__(temp)
 

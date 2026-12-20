@@ -167,3 +167,15 @@ def test_later_form_drops_only_a_partly_selected_level(monkeypatch):
     both = source.sel(neuroid_id='n1', region='IT').assign_coords(neuroid_id='n1', region='IT')
     assert set(assemblies._drop_selected_levels(source, both, ['neuroid_id', 'region']).coords) >= {
         'neuroid_id', 'region'}
+
+
+@pytest.mark.parametrize('dims, refused', [(('w',), False), (('x',), True), ((), True), (('w', 'x'), True)])
+def test_later_form_refuses_a_coordinate_named_as_another_dimension(dims, refused):
+    from types import SimpleNamespace
+    from brainscore_core.supported_data_standards.brainio.assemblies import _refuse_dimension_names
+    assembly = SimpleNamespace(dims=('w', 'x'), coords=SimpleNamespace(variables={'w': SimpleNamespace(dims=dims)}))
+    if refused:
+        with pytest.raises(ValueError, match="'w'"):
+            _refuse_dimension_names(assembly)
+    else:
+        _refuse_dimension_names(assembly)
