@@ -555,3 +555,12 @@ def test_a_method_bound_to_another_module_of_the_model_is_keyed_with_its_receive
         model[0].forward = model[receiver].forward
         keys.append(fingerprint(model_config(model)))
     assert keys[0] != keys[1]
+
+
+def test_a_docstring_that_the_code_also_reads_stays_in_the_key():
+    """On Python 3.11 the compiler reuses the docstring constant for an equal literal in the body."""
+    from brainscore_core.extraction_cache import fingerprint
+    two = _function('def f(x):\n    "2"\n    return x * int("2")\n')
+    three = _function('def f(x):\n    "3"\n    return x * int("3")\n')
+    assert (two(1), three(1)) == (2, 3)
+    assert fingerprint(two) != fingerprint(three)

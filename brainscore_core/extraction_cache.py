@@ -9,6 +9,7 @@ reused within a scoring scope while tracked tensor state remains unchanged.
 
 import ast
 import dataclasses
+import dis
 import functools
 import hashlib
 import inspect
@@ -281,8 +282,9 @@ def _canonical(value, active):
         return {'method': convert(value.__func__), 'owner': convert(value.__self__)}
     if inspect.isfunction(value):
         closure, code = inspect.getclosurevars(value), value.__code__
-        if code.co_consts[:1] == (value.__doc__,) and isinstance(value.__doc__, str):
-            code = code.replace(co_consts=(None,) + code.co_consts[1:])     # the docstring is not code
+        if (code.co_consts[:1] == (value.__doc__,) and isinstance(value.__doc__, str) and not any(
+                op.opcode in dis.hasconst and op.arg == 0 for op in dis.get_instructions(code))):
+            code = code.replace(co_consts=(None,) + code.co_consts[1:])     # a docstring that no code reads
         return {'function': value.__qualname__, 'code': convert(code),
                 'defaults': convert(value.__defaults__), 'kwdefaults': convert(value.__kwdefaults__),
                 'closure': convert(closure.nonlocals), 'globals': convert(closure.globals)}
