@@ -373,18 +373,17 @@ def test_the_versions_of_the_numeric_libraries_are_in_the_key(monkeypatch):
             raise metadata.PackageNotFoundError(distribution)
         return versions[distribution]
     monkeypatch.setattr(cache.metadata, 'version', version)
-    monkeypatch.setitem(sys.modules, 'numpy', None)
-    cache._library_version.cache_clear()
+    cache._installed_version.cache_clear()
     try:
         rows = [('numpy', '1.0'), ('opencv', '4.0'), ('pillow', '2.0'), ('scikit-learn', '1.7')]
         assert implementation_config(int)[-1] == ('numeric libraries', rows)
         assert cache.model_config(type('Model', (), {})())['numeric_libraries'] == rows
         before = cache.fingerprint(implementation_config(int))
         versions['scikit-learn'] = '1.8'
-        cache._library_version.cache_clear()
+        cache._installed_version.cache_clear()
         assert cache.fingerprint(implementation_config(int)) != before
     finally:
-        cache._library_version.cache_clear()
+        cache._installed_version.cache_clear()
 
 
 def _layer_store(calls):
@@ -524,3 +523,24 @@ def test_a_dataclass_in_a_plugin_folder_keeps_the_digest_of_the_folder(tmp_path)
         print(fingerprint(implementation_config(m.Net)))
         ''')
     assert keys['helper'] != keys['plain']
+
+
+def test_a_local_file_does_not_take_the_version_of_an_installed_distribution(tmp_path):
+    """A local ``pytest.py`` first on the path is not the installed pytest: it is keyed by its syntax."""
+    keys = _variants(tmp_path, {'pytest.py': 'class Net:\n    def forward(self, x):\n        return 2 * x\n'}, {
+        'plain': None,
+        'body': ('pytest.py', '2 * x', '3 * x'),
+    }, '''
+        import pytest
+        assert not hasattr(pytest, '__version__')
+        print(fingerprint(implementation_config(pytest.Net)))
+        ''')
+    assert keys['body'] != keys['plain']
+
+
+def test_a_class_of_an_installed_distribution_with_no_version_attribute_is_keyed_by_its_version():
+    from importlib import metadata
+    import result_caching
+    assert not hasattr(result_caching, '__version__')
+    assert implementation_config(result_caching.NotCachedError)[0] == (
+        'result_caching.NotCachedError', {'package': 'result_caching', 'version': metadata.version('result_caching')})

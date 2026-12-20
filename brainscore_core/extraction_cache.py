@@ -467,10 +467,24 @@ def _held(member, held):
 
 @functools.lru_cache(maxsize=None)
 def _library_version(package):
-    """``__version__`` of ``package``, else the version of its installed distribution, else None."""
-    version = getattr(sys.modules.get(package), '__version__', None)
+    """``__version__`` of the loaded ``package``, else the version of the installed distribution of that
+    name if it holds the loaded file (not a local file of the same name), else None."""
+    module = sys.modules.get(package)
+    version = getattr(module, '__version__', None)
+    if isinstance(version, str):
+        return version
     try:
-        return version if isinstance(version, str) else metadata.version(package)
+        distribution = metadata.distribution(package)
+        path = Path(module.__file__).resolve().relative_to(Path(distribution.locate_file('')).resolve())
+        return distribution.version if path.as_posix() in {str(file) for file in distribution.files or ()} else None
+    except Exception:       # no such distribution, no file, or a file outside it
+        return None
+
+
+@functools.lru_cache(maxsize=None)
+def _installed_version(distribution):
+    try:
+        return metadata.version(distribution)
     except (metadata.PackageNotFoundError, ValueError):
         return None
 
@@ -501,8 +515,8 @@ def implementation_config(cls):
 
 def _numeric_libraries():
     """The installed numeric libraries and their versions; an absent one has no row."""
-    return sorted({(name, _library_version(distribution)) for name, distribution in _NUMERIC_LIBRARIES
-                   if _library_version(distribution) is not None})
+    return sorted({(name, _installed_version(distribution)) for name, distribution in _NUMERIC_LIBRARIES
+                   if _installed_version(distribution) is not None})
 
 
 _NAME_LIMIT = 255   # bytes of one path component; a file system with a lower limit is not served
