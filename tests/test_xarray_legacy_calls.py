@@ -158,22 +158,6 @@ def test_later_form_reset_gives_the_base_result(index):
     assert _reset_form(_without_indexes(assembly)) == _reset_form(assembly.reset_index(list(assembly.indexes)))
 
 
-def test_later_form_drops_only_a_partly_selected_level(monkeypatch):
-    from brainscore_core.supported_data_standards.brainio import assemblies
-    monkeypatch.setattr(assemblies, '_levels_are_coordinates', lambda: True)
-    source = assemblies.NeuroidAssembly(np.zeros((2, 2)), coords={
-        'stimulus_id': ('presentation', ['a', 'b']), 'repetition': ('presentation', [0, 0]),
-        'neuroid_id': ('neuroid', ['n1', 'n2']), 'region': ('neuroid', ['IT', 'V4'])}, dims=['presentation', 'neuroid'])
-    # the form of later xarray: the level fixed to one value stays as a scalar coordinate
-    later = source.sel(region='IT').assign_coords(region='IT', model='m')
-    result = assemblies._drop_selected_levels(source, later, ['region'])
-    assert 'region' not in result.coords and 'model' in result.coords
-    # a selection of all levels of a MultiIndex keeps its scalar coordinates
-    both = source.sel(neuroid_id='n1', region='IT').assign_coords(neuroid_id='n1', region='IT')
-    assert set(assemblies._drop_selected_levels(source, both, ['neuroid_id', 'region']).coords) >= {
-        'neuroid_id', 'region'}
-
-
 @pytest.mark.parametrize('dims, refused', [(('w',), False), (('x',), True), ((), True), (('w', 'x'), True)])
 def test_later_form_refuses_a_coordinate_named_as_another_dimension(dims, refused):
     from types import SimpleNamespace
@@ -184,3 +168,69 @@ def test_later_form_refuses_a_coordinate_named_as_another_dimension(dims, refuse
             _refuse_dimension_names(assembly)
     else:
         _refuse_dimension_names(assembly)
+
+
+def test_score_sel_takes_a_series_of_indexers():
+    import pandas as pd
+    result = Score([1, 2], dims='x', coords={'x': [0, 1]}).sel(pd.Series({'x': 1}))
+    assert type(result) is Score and result.item() == 2 and result['x'].item() == 1
+
+
+def _coordinates(assembly):
+    return list(assembly.dims), [(name, variable.dims, repr(variable.values.tolist()))
+                                 for name, variable in assembly.coords.variables.items()]
+
+
+def _levels_ab():
+    return Score([1, 2, 3], dims='x', coords={'a': ('x', [0, 0, 1]), 'b': ('x', [0, 1, 2])})
+
+
+def _levels_abc():
+    return Score(np.arange(4.), dims='x', coords={'a': ('x', [0, 0, 1, 1]), 'b': ('x', [0, 1, 0, 1]),
+                                                  'c': ('x', [5, 6, 7, 8])})
+
+
+@pytest.mark.parametrize('source, selection, fixed', [
+    (_levels_ab, dict(a=0), dict(a=0)),
+    (_levels_ab, dict(x={'a': 0}), dict(a=0)),
+    (_levels_ab, dict(a=0, b=1), dict(a=0, b=1)),
+    (_levels_ab, dict(x=(0, 1)), dict(a=0, b=1)),
+    (_levels_ab, dict(x={'a': 0, 'b': 1}), dict(a=0, b=1)),
+    (_levels_abc, dict(a=0), dict(a=0)),
+    (_levels_abc, dict(a=0, b=1), dict(a=0, b=1)),
+    (_levels_abc, dict(a=0, b=1, c=6), dict(a=0, b=1, c=6)),
+])
+@pytest.mark.parametrize('tuple_kept', [True, False])
+def test_later_form_selection_gives_the_pin_result(monkeypatch, source, selection, fixed, tuple_kept):
+    from brainscore_core.supported_data_standards.brainio import assemblies
+    if assemblies._levels_are_coordinates():
+        pytest.skip('builds the later form from the 2022.3.0 result')
+    source = source()
+    pin = xr.DataArray(source).sel(**selection)
+    # the form of later xarray: each fixed level stays as a scalar coordinate; a full selection may also lose the
+    # scalar tuple of the dimension
+    later = pin.assign_coords(**fixed)
+    if not tuple_kept and 'x' in later.coords and not later['x'].dims:
+        later = later.drop_vars('x')
+    monkeypatch.setattr(assemblies, '_levels_are_coordinates', lambda: True)
+    assert _coordinates(assemblies._drop_selected_levels(source, later)) == _coordinates(pin)
+
+
+@pytest.mark.parametrize('flags, dims, expected', [
+    ((True, True, False, True), None, ['model']),
+    ((False, False, False, True), None, []),
+    ((False, False, True, True), None, ['presentation', 'neuroid']),
+    ((True, True, True, True), None, ['model', 'presentation', 'neuroid']),
+    ((True, True, False, True), ('presentation',), []),
+])
+def test_later_form_walk_called_on_the_pin(flags, dims, expected):
+    from brainscore_core.supported_data_standards.brainio.assemblies import (
+        NeuroidAssembly, get_metadata_after_2022_06, _levels_are_coordinates)
+    if _levels_are_coordinates():
+        pytest.skip('the values of the base on xarray 2022.3.0')
+    assembly = NeuroidAssembly(np.zeros((2, 2)), coords={
+        'stimulus_id': ('presentation', ['a', 'b']), 'repetition': ('presentation', [0, 1]),
+        'neuroid_id': ('neuroid', ['n1', 'n2']), 'region': ('neuroid', ['IT', 'V4']), 'model': 'm'},
+        dims=['presentation', 'neuroid'])
+    kwargs = dict(zip(['include_coords', 'include_indexes', 'include_multi_indexes', 'include_levels'], flags))
+    assert list(get_metadata_after_2022_06(assembly, dims=dims, names_only=True, **kwargs)) == expected
