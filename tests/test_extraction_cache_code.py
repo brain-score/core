@@ -434,3 +434,66 @@ def test_a_failed_write_record_warns_and_keeps_the_result(tmp_path, monkeypatch,
     assert not list(tmp_path.rglob('*.writes.jsonl'))
     assert any('No write record' in record.getMessage() and 'disk full' in record.getMessage()
                for record in caplog.records)
+
+
+STORE_RUN = '''
+    import types
+    import numpy as np
+    import torch
+    import xarray as xr
+    import toy.extractor, toy.models.net, toy.patch
+    torch.manual_seed(0)
+    model = torch.nn.Sequential(toy.models.net.Net())
+    model[0].linear.forward = types.MethodType(toy.patch.forward, model[0].linear)
+
+
+    class Store:
+        @store_xarray(identifier_ignore=['layers'], combine_fields={'layers': 'layer'})
+        def activations(self, identifier, layers, extraction_fingerprint):
+            print('computed')
+            return xr.DataArray(np.zeros((1, len(layers))), dims=['presentation', 'neuroid'],
+                                coords={'neuroid': list(layers), 'layer': ('neuroid', list(layers))})
+
+
+    key = extraction_fingerprint({'implementation': implementation_config(toy.extractor.Extractor),
+                                  'model': model_config(model)})
+    Store().activations(identifier='toy', layers=['a'], extraction_fingerprint=key)
+    print(key)
+    '''
+
+
+def test_a_second_process_reuses_the_store_after_a_refactor_and_computes_again_after_a_code_edit(
+        tmp_path, monkeypatch):
+    """Each run is a new process on the same store: equal code (a comment, a refactor of a versioned
+    class) is a hit; a raise of the version, an edit of the plugin class or of a forward stored on a
+    module instance is a miss and computes again."""
+    monkeypatch.setenv('RESULTCACHING_HOME', str(tmp_path / 'store'))
+    monkeypatch.delenv('RESULTCACHING_DISABLE', raising=False)
+    files = {**TORCH_PLUGIN, 'toy/extractor.py': VERSIONED}
+    runs = _variants(tmp_path / 'code', files, {
+        'first': None,
+        'comment': ('toy/models/net/model.py', '# double', '# twice'),
+        'refactor': ('toy/extractor.py', 'return x + 1', 'return 1 + x'),
+        'raise': ('toy/extractor.py', '_VERSION = 1', '_VERSION = 2'),
+        'plugin edit': ('toy/models/net/model.py', '* 2', '* 3'),
+        'instance forward': ('toy/patch.py', 'self.weight @ x', 'self.weight @ x + 1'),
+    }, STORE_RUN)
+    computed = {name: output[0] == 'computed' for name, output in runs.items()}
+    assert computed == {'first': True, 'comment': False, 'refactor': False, 'raise': True, 'plugin edit': True,
+                        'instance forward': True}
+    assert len({runs[name][-1] for name in ('first', 'raise', 'plugin edit', 'instance forward')}) == 4
+
+
+def _pooled_export(token_pool=None):
+    class Export:
+        def hook(self, activity):
+            return activity if token_pool is None else activity[::token_pool]
+    return Export
+
+
+def test_a_setting_only_in_a_closure_of_a_method_is_not_in_the_key():
+    """Stated limit (probe D): the class is keyed by its file, not by the values its methods close over.
+    State such a setting as a field of ``cache_config()`` or in the store identifier."""
+    from brainscore_core.extraction_cache import fingerprint
+    assert fingerprint(implementation_config(_pooled_export(None))) == fingerprint(
+        implementation_config(_pooled_export(4)))
