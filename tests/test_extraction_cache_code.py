@@ -4,6 +4,8 @@ import subprocess
 import sys
 import textwrap
 
+import pytest
+
 from brainscore_core.extraction_cache import implementation_config
 
 
@@ -86,3 +88,178 @@ def test_a_stated_version_is_not_inherited(tmp_path):
     assert keys['base body'] == keys['plain']
     assert keys['base raise'] != keys['plain']
     assert keys['subclass body'] != keys['plain']
+
+
+PLAIN = '''
+    """A module of extraction code."""
+    ORDER = 'C'
+
+
+    def flatten(values, order=ORDER):
+        return values.reshape(-1, order=order)
+
+
+    ORDER = 'F'
+    FACTOR = 2
+
+
+    class Reader:
+        """Read values."""
+
+        def read(self, values):
+            # scale, then flatten
+            return flatten(values) * FACTOR
+    '''
+
+
+def test_a_class_with_no_version_is_keyed_by_the_syntax_of_its_file(tmp_path):
+    """Comments, docstrings and format keep the key; the body, a module constant and the order of
+    definitions (a default reads the value of its time) change it."""
+    keys = _variants(tmp_path, {'toy/__init__.py': '', 'toy/reader.py': PLAIN}, {
+        'plain': None,
+        'comment': ('toy/reader.py', '# scale, then flatten', '# flatten and scale'),
+        'docstring': ('toy/reader.py', 'Read values.', 'Read the values.'),
+        'module docstring': ('toy/reader.py', 'A module of extraction code.', 'Extraction code.'),
+        'format': ('toy/reader.py', 'flatten(values) * FACTOR', '(flatten(values)\n                    * FACTOR)'),
+        'body': ('toy/reader.py', 'flatten(values) * FACTOR', 'flatten(values) * FACTOR + 1'),
+        'constant': ('toy/reader.py', 'FACTOR = 2', 'FACTOR = 3'),
+        'order': ('toy/reader.py', "ORDER = 'C'\n", "ORDER = 'F'\n"),
+    }, 'import toy.reader as m; print(fingerprint(implementation_config(m.Reader)))')
+    assert keys['plain'] == keys['comment'] == keys['docstring'] == keys['module docstring'] == keys['format']
+    assert len({str(keys[name]) for name in ('plain', 'body', 'constant', 'order')}) == 4
+
+
+PLUGIN = {
+    'toy/__init__.py': '',
+    'toy/models/__init__.py': '',
+    'toy/models/net/__init__.py': 'from .model import Net\n',
+    'toy/models/net/model.py': '''
+        from .helpers import scale
+
+
+        class Net:
+            def forward(self, x):
+                return scale(x)
+        ''',
+    'toy/models/net/helpers.py': '''
+        def scale(x):
+            return 2 * x
+        ''',
+    'toy/models/net/test.py': '''
+        def test_net():
+            assert True
+        ''',
+}
+
+
+def test_a_class_in_a_plugin_folder_is_keyed_by_each_file_of_the_folder_but_its_test(tmp_path):
+    keys = _variants(tmp_path, PLUGIN, {
+        'plain': None,
+        'test': ('toy/models/net/test.py', 'assert True', 'assert 1'),
+        'helper': ('toy/models/net/helpers.py', '2 * x', '3 * x'),
+        'class': ('toy/models/net/model.py', 'return scale(x)', 'return scale(x) + 1'),
+    }, 'import toy.models.net as m; print(fingerprint(implementation_config(m.Net)))')
+    assert keys['test'] == keys['plain']
+    assert len({str(keys[name]) for name in ('plain', 'helper', 'class')}) == 3
+
+
+def test_a_class_of_a_library_is_keyed_by_its_package_and_version(tmp_path):
+    library = {'lib/__init__.py': "__version__ = '1.0'\nfrom .layer import Layer\n",
+               'lib/layer.py': 'class Layer:\n    def forward(self, x):\n        return x\n'}
+    keys = _variants(tmp_path, library, {
+        'plain': None,
+        'body': ('lib/layer.py', 'return x', 'return -x'),
+        'release': ('lib/__init__.py', "'1.0'", "'1.1'"),
+    }, 'import lib; print(fingerprint(implementation_config(lib.Layer)))')
+    assert keys['body'] == keys['plain'] != keys['release']
+    _keys(tmp_path / 'form', library, '''
+        import lib
+        assert implementation_config(lib.Layer) == [('lib.layer.Layer', {'package': 'lib', 'version': '1.0'})]
+        ''')
+
+
+def test_code_with_no_stable_file_is_keyed_by_its_loaded_code(tmp_path, monkeypatch):
+    """A class made by exec or type(), and a class whose file was modified after the process
+    started, are keyed by their loaded functions, as before."""
+    from brainscore_core.extraction_cache import fingerprint
+    namespace = {}
+    exec('class Made:\n    def run(self, x):\n        return x + 1\n', namespace)
+    code = implementation_config(namespace['Made'])[0][1]
+    assert set(code) == {'run'} and code['run'] is namespace['Made'].run.__code__
+    assert implementation_config(type('Typed', (), {'factor': 2})) == [(f'{__name__}.Typed', {})]
+
+    (tmp_path / 'late_toy.py').write_text('class Late:\n    def run(self, x):\n        return x\n')
+    monkeypatch.syspath_prepend(str(tmp_path))
+    import late_toy
+    assert 'syntax' not in implementation_config(late_toy.Late)[0][1]       # written after the start
+    os.utime(tmp_path / 'late_toy.py', (0, 0))
+    assert 'syntax' in implementation_config(late_toy.Late)[0][1]
+    before = fingerprint(implementation_config(late_toy.Late))
+    os.utime(tmp_path / 'late_toy.py')
+    assert fingerprint(implementation_config(late_toy.Late)) != before
+
+
+def test_a_method_that_another_file_defines_is_keyed_by_its_loaded_code(tmp_path, monkeypatch):
+    (tmp_path / 'host_toy.py').write_text('class Host:\n    def run(self, x):\n        return x\n')
+    (tmp_path / 'guest_toy.py').write_text('def run(self, x):\n    return -x\n')
+    for path in tmp_path.iterdir():
+        os.utime(path, (0, 0))
+    monkeypatch.syspath_prepend(str(tmp_path))
+    import guest_toy
+    import host_toy
+    assert 'syntax' in implementation_config(host_toy.Host)[0][1]
+    monkeypatch.setattr(host_toy.Host, 'run', guest_toy.run)
+    assert implementation_config(host_toy.Host)[0][1]['run'] is guest_toy.run.__code__
+
+
+def test_a_method_that_a_library_decorator_wraps_is_keyed_by_the_file_of_the_class(tmp_path):
+    """A store decorator gives a wrapper defined in the library; the wrapped body is in the class file."""
+    files = {'deco/__init__.py': """
+                 __version__ = '1.0'
+
+
+                 def stored(function):
+                     def wrapper(*args):
+                         return function(*args)
+                     return wrapper
+                 """,
+             'toy/__init__.py': '',
+             'toy/reader.py': """
+                 from deco import stored
+
+
+                 class Reader:
+                     @stored
+                     def read(self, x):
+                         return x + 1
+                 """}
+    keys = _variants(tmp_path, files, {'plain': None, 'body': ('toy/reader.py', 'x + 1', 'x + 2')}, """
+        import toy.reader as m
+        assert 'syntax' in implementation_config(m.Reader)[0][1]
+        print(fingerprint(implementation_config(m.Reader)))
+        """)
+    assert keys['body'] != keys['plain']
+
+
+def _function(text):
+    namespace = {}
+    exec(textwrap.dedent(text), namespace)
+    return namespace['f']
+
+
+def test_a_function_is_keyed_without_its_docstring():
+    from brainscore_core.extraction_cache import fingerprint
+    plain = _function('def f(x, factor=2):\n    """Scale."""\n    return x * factor\n')
+    assert fingerprint(plain) == fingerprint(_function('def f(x, factor=2):\n    """Scale x."""\n    return x * factor\n'))
+    assert fingerprint(plain) == fingerprint(_function('def f(x, factor=2):\n    return x * factor\n'))
+    assert fingerprint(plain) != fingerprint(_function('def f(x, factor=2):\n    """Scale."""\n    return x * 2\n'))
+    assert fingerprint(plain) != fingerprint(_function('def f(x, factor=3):\n    """Scale."""\n    return x * factor\n'))
+
+
+@pytest.mark.skipif(sys.version_info[:2] != (3, 11), reason='the syntax tree form depends on the Python minor version')
+def test_the_syntax_digest_of_a_fixed_text_does_not_change():
+    """A change here resets every stored activation of code with no version."""
+    from brainscore_core.extraction_cache import _syntax_digest
+    text = 'class A:\n    """Doc."""\n    def f(self, x=1):  # one\n        return [x, *range(2)]\n'
+    assert _syntax_digest(text) == _syntax_digest('class A:\n  def f(self, x = 1): return [x, *range(2)]\n')
+    assert _syntax_digest(text) == '7526f47e361bcdd81d595d5b2c6ca1778744fdc48631fd12f3ca63f30b4b181f'

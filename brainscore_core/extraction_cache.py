@@ -7,6 +7,7 @@ name-only key. File contents are checked at each lookup. Tensor hashes can be
 reused within a scoring scope while tracked tensor state remains unchanged.
 """
 
+import ast
 import dataclasses
 import functools
 import hashlib
@@ -16,11 +17,13 @@ import logging
 import os
 import sys
 import threading
+import time
 import types
 import weakref
 from collections.abc import Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
+from importlib import metadata
 from pathlib import Path
 
 import numpy as np
@@ -35,6 +38,9 @@ __all__ = [
 logger = logging.getLogger('brainscore_core.extraction_cache')
 _weight_hashes = ContextVar('brainscore_weight_hashes', default=None)
 _HASH_CHUNK_BYTES = 4 * 1024 * 1024
+_START = time.time()    # a source file modified later is not what the process runs
+_BRAINSCORE_PACKAGES = frozenset({'brainscore_core', 'brainscore_vision', 'brainscore_language', 'brainscore'})
+_file_digests = {}
 
 
 @contextmanager
@@ -267,8 +273,10 @@ def _canonical(value, active):
     if inspect.ismethod(value):
         return {'method': convert(value.__func__), 'owner': convert(value.__self__)}
     if inspect.isfunction(value):
-        closure = inspect.getclosurevars(value)
-        return {'function': value.__qualname__, 'code': convert(value.__code__),
+        closure, code = inspect.getclosurevars(value), value.__code__
+        if code.co_consts[:1] == (value.__doc__,) and isinstance(value.__doc__, str):
+            code = code.replace(co_consts=(None,) + code.co_consts[1:])     # the docstring is not code
+        return {'function': value.__qualname__, 'code': convert(code),
                 'defaults': convert(value.__defaults__), 'kwdefaults': convert(value.__kwdefaults__),
                 'closure': convert(closure.nonlocals), 'globals': convert(closure.globals)}
     if inspect.isbuiltin(value):
@@ -375,18 +383,84 @@ def wrapper_config(wrapper, fields):
             'model': model_config(wrapper._model)}
 
 
-def _loaded_code(cls):
-    return {name: member.__code__ for name, member in vars(cls).items() if inspect.isfunction(member)}
+def _syntax_digest(source):
+    """sha256 of the syntax tree in file order, without comments, docstrings, format and line numbers."""
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        body = getattr(node, 'body', None)
+        if (isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and body
+                and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant)
+                and isinstance(body[0].value.value, str)):
+            node.body = body[1:]
+    return hashlib.sha256(ast.dump(tree).encode('utf-8')).hexdigest()
+
+
+def _file_digest(path):
+    if os.stat(path).st_mtime > _START:
+        raise OSError(f'{path} was modified after the process started')
+    if path not in _file_digests:
+        with open(path, 'rb') as handle:
+            _file_digests[path] = _syntax_digest(handle.read())
+    return _file_digests[path]
+
+
+def _code_files(cls):
+    """(name, path) of the files that hold a class: each ``.py`` file of its plugin folder
+    (``<package>.models.<name>``) except ``test.py``, else its own file."""
+    path = Path(inspect.getsourcefile(cls))
+    inspect.getsource(cls)          # the file defines the class (not exec, not type())
+    parts = cls.__module__.split('.')
+    plugin = sys.modules.get('.'.join(parts[:3])) if len(parts) > 2 and parts[1] == 'models' else None
+    folders = list(getattr(plugin, '__path__', ()))
+    if folders:
+        root = Path(folders[0])
+        files = sorted((file.relative_to(root).as_posix(), file) for file in root.rglob('*.py')
+                       if file.name != 'test.py')
+    else:
+        files = [(path.name, path)]
+    held = {os.path.realpath(file) for _, file in files}
+    for member in vars(cls).values():
+        if not _held(member, held):
+            raise OSError(f'{member} is not defined in the files of {_name(cls)}')
+    return files
+
+
+def _held(member, held):
+    """Whether the code of a class member is in ``held`` files: a wrapper of a library decorator
+    by the functions it wraps."""
+    function = inspect.unwrap(getattr(member, '__func__', member))
+    if not inspect.isfunction(function) or os.path.realpath(function.__code__.co_filename) in held:
+        return True
+    wrapped = [cell.cell_contents for cell in function.__closure__ or () if inspect.isfunction(cell.cell_contents)]
+    package = (function.__module__ or '').split('.')[0]
+    return (package not in _BRAINSCORE_PACKAGES and _library_version(package) is not None and bool(wrapped)
+            and all(_held(item, held) for item in wrapped))
+
+
+@functools.lru_cache(maxsize=None)
+def _library_version(package):
+    """``__version__`` of ``package``, else the version of its installed distribution, else None."""
+    version = getattr(sys.modules.get(package), '__version__', None)
+    try:
+        return version if isinstance(version, str) else metadata.version(package)
+    except (metadata.PackageNotFoundError, ValueError):
+        return None
 
 
 def _class_code(cls):
-    """The code part of one class: the ``_VERSION`` in its own body (never inherited), else its source."""
+    """The code part of one class. The ``_VERSION`` in its own body (never inherited); a class of a
+    library (a package with a version that is not a Brain-Score package): the package and its version;
+    other code: the syntax of its files with the Python minor version; no stable file: the loaded code."""
     if '_VERSION' in vars(cls):
         return {'version': vars(cls)['_VERSION']}
+    package = cls.__module__.split('.')[0]
+    if package not in _BRAINSCORE_PACKAGES and _library_version(package) is not None:
+        return {'package': package, 'version': _library_version(package)}
     try:
-        return inspect.getsource(cls)
-    except (OSError, TypeError):
-        return _loaded_code(cls)
+        return {'syntax': [(name, _file_digest(file)) for name, file in _code_files(cls)],
+                'python': '%d.%d' % sys.version_info[:2]}
+    except Exception:       # never raise while a key is built: the loaded code keys it
+        return {name: member.__code__ for name, member in vars(cls).items() if inspect.isfunction(member)}
 
 
 def implementation_config(cls):
