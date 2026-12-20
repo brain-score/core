@@ -783,3 +783,23 @@ def test_unreadable_numeric_metadata_is_refused(monkeypatch):
 def test_an_unreadable_class_namespace_is_refused():
     from brainscore_core.extraction_cache import UncacheableConfiguration
     assert type(implementation_config(type('Odd', (), {'__module__': 3}))[0][1]) is UncacheableConfiguration
+
+
+def test_a_bound_builtin_on_a_module_is_keyed_by_its_receiver_or_refused(caplog):
+    """``m.forward = m.a.mul`` and ``m.b.mul`` run other buffers; a receiver that is no buffer or parameter is
+    refused."""
+    import logging
+    import torch
+    from brainscore_core.extraction_cache import extraction_fingerprint, model_config
+    model, outputs, keys = torch.nn.Identity(), [], []
+    model.register_buffer('a', torch.tensor(2.))
+    model.register_buffer('b', torch.tensor(3.))
+    for tensor in (model.a, model.b):
+        model.forward = tensor.mul
+        outputs.append(float(model(torch.tensor(1.))))
+        keys.append(extraction_fingerprint(model_config(model)))
+    assert outputs == [2., 3.] and None not in keys and keys[0] != keys[1]
+    model.forward = torch.tensor(4.).mul
+    with caplog.at_level(logging.WARNING, logger='brainscore_core.extraction_cache'):
+        assert extraction_fingerprint(model_config(model)) is None
+    assert len(caplog.records) == 1
