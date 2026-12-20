@@ -35,6 +35,21 @@ jobs:
           python -c "import numpy, pandas, xarray; print('xarray', xarray.__version__, 'numpy', numpy.__version__, 'pandas', pandas.__version__)"
       - name: Pin tests
         run: python -m pytest -p no:cacheprovider -q -rfE tests/test_xarray_pins.py
+      - name: Other tests of the xarray repairs
+        if: ${{ !cancelled() }}
+        run: python -m pytest -p no:cacheprovider -q -rfE tests/test_xarray_legacy_calls.py
       - name: brainio tests
         if: ${{ !cancelled() }}
-        run: python -m pytest -p no:cacheprovider -q -rfE brainscore_core/supported_data_standards/brainio/tests
+        # These tests need S3 credentials, which this workflow does not have; they failed on each xarray in
+        # run 50653213932 (NoCredentialsError or a refused private download), so they are left out here.
+        # The public test_existence cases stay.
+        run: >-
+          python -m pytest -p no:cacheprovider -q -rfE brainscore_core/supported_data_standards/brainio/tests
+          "--deselect=brainscore_core/supported_data_standards/brainio/tests/test_assemblies.py::test_existence[dicarlo.MajajHong2015-null-bf8f8d01010d727e3db3f85a9bd5f95f9456b7ec-brainscore-storage/brainio-brainscore-NeuronRecordingAssembly-None]"
+          "--deselect=brainscore_core/supported_data_standards/brainio/tests/test_assemblies.py::test_existence[dicarlo.MajajHong2015.private-null-7a40d16148d6f82939155f0bd976d310857fb156-brainscore-storage/brainio-brainscore-NeuronRecordingAssembly-None]"
+          "--deselect=brainscore_core/supported_data_standards/brainio/tests/test_assemblies.py::test_existence[dicarlo.BashivanKar2019.naturalistic-null-1ec2f32ef800f0c6e15879d883be1d55b51b8b67-brainscore-storage/brainio-brainscore-NeuronRecordingAssembly-None]"
+          "--deselect=brainscore_core/supported_data_standards/brainio/tests/test_assemblies.py::test_existence[dicarlo.BashivanKar2019.synthetic-null-f687c8d26f8943dc379dbcbe94d3feb148400c6b-brainscore-storage/brainio-brainscore-NeuronRecordingAssembly-None]"
+          --deselect brainscore_core/supported_data_standards/brainio/tests/test_assemblies.py::test_synthetic
+          --deselect brainscore_core/supported_data_standards/brainio/tests/test_packaging.py::test_package_stimulus_set
+          --deselect brainscore_core/supported_data_standards/brainio/tests/test_packaging.py::test_package_data_assembly
+          --deselect brainscore_core/supported_data_standards/brainio/tests/test_packaging.py::test_package_extras
