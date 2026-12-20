@@ -26,6 +26,7 @@ This replaces the full BrainIO assemblies module but keeps all functionality
 actually used by Brain-Score models, benchmarks, and data processing.
 """
 
+import functools
 import logging
 import os
 from ast import literal_eval
@@ -398,6 +399,10 @@ def get_metadata_after_2022_06(assembly, dims=None, names_only=False, include_co
                  include_indexes=True, include_multi_indexes=False, include_levels=True):
     """
     Return coords and/or indexes or index levels from an assembly, yielding either `name` or `(name, dims, values)`.
+
+    Each MultiIndex level is a coordinate and a key of `indexes` here. The names come as in
+    `get_metadata_before_2022_06`: a MultiIndex gives its levels in level order at its own place,
+    and a coordinate with a dimension outside `dims` is left out.
     """
     def what(name, dims, values, names_only):
         if names_only:
@@ -406,36 +411,45 @@ def get_metadata_after_2022_06(assembly, dims=None, names_only=False, include_co
             return name, dims, values
     if dims is None:
         dims = assembly.dims + (None,) # all dims plus dimensionless coords
-    for name, values in assembly.coords.items():
-        none_but_keep = (not values.dims) and None in dims
-        shared = not (set(values.dims).isdisjoint(set(dims)))
-        if none_but_keep or shared:
-            if name in assembly.indexes:  # it's an index
-                index = assembly.indexes[name]
-                if len(index.names) > 1:  # it's a MultiIndex or level
-                    if name in index.names:  # it's a level
-                        if include_levels:
-                            yield what(name, values.dims, values.values, names_only)
-                    else:  # it's a MultiIndex
-                        if include_multi_indexes:
-                            yield what(name, values.dims, values.values, names_only)
-                else:  # it's a single Index
-                    if include_indexes:
-                        yield what(name, values.dims, values.values, names_only)
-            else:  # it's a coord
-                if include_coords:
-                    yield what(name, values.dims, values.values, names_only)
+    variables, indexes = assembly.coords.variables, assembly.indexes
+    for name, values in variables.items():
+        is_subset = values.dims and (set(values.dims) <= set(dims))
+        is_dimless = (not values.dims) and None in dims
+        if not (is_subset or is_dimless):
+            continue
+        index = indexes[name] if name in indexes else None
+        if index is None:  # it's a coord
+            if include_coords:
+                yield what(name, values.dims, values.values, names_only)
+        elif isinstance(index, pd.MultiIndex):
+            if name in index.names:  # it's a level, given with its MultiIndex
+                continue
+            if include_multi_indexes:
+                yield what(name, values.dims, values.values, names_only)
+            if include_levels:
+                for level in index.names:
+                    yield what(level, variables[level].dims, variables[level].values, names_only)
+        else:  # it's a single Index
+            if include_indexes:
+                yield what(name, values.dims, values.values, names_only)
+
+
+@functools.lru_cache(maxsize=None)
+def _levels_are_coordinates():
+    """True from xarray 2022.06 on, where each MultiIndex level is a coordinate and a key of `indexes`."""
+    try:
+        xr.DataArray().stack(create_index=True)
+    except TypeError:
+        return False
+    return True
 
 
 def get_metadata(assembly, dims=None, names_only=False, include_coords=True,
                  include_indexes=True, include_multi_indexes=False, include_levels=True):
-    try:
-        xr.DataArray().stack(create_index=True)
-        yield from get_metadata_after_2022_06(assembly, dims, names_only, include_coords,
-                                              include_indexes, include_multi_indexes, include_levels)
-    except TypeError as e:
-        yield from get_metadata_before_2022_06(assembly, dims, names_only, include_coords,
-                                              include_indexes, include_multi_indexes, include_levels)
+    # the form is checked before the walk, so that an error inside the walk is raised and not taken for the form
+    get_metadata_for_form = get_metadata_after_2022_06 if _levels_are_coordinates() else get_metadata_before_2022_06
+    yield from get_metadata_for_form(assembly, dims, names_only, include_coords,
+                                     include_indexes, include_multi_indexes, include_levels)
 
 
 def coords_for_dim(assembly, dim):
