@@ -63,3 +63,34 @@ def test_time_bins_refuse_a_coordinate_with_a_level_name():
     assembly = DataAssembly([1, 2], dims='x', coords={'time_bin_start': 42})
     with pytest.raises(ValueError, match='time_bin_start'):
         repeat_over_time_bins(assembly, [(1, 2), (2, 3)])
+
+
+@pytest.fixture
+def later_form(monkeypatch):
+    """The argument rule of the later xarray form, checked on any xarray."""
+    import brainscore_core.metrics as metrics
+    monkeypatch.setattr(metrics, '_levels_are_coordinates', lambda: True)
+    return metrics._reduction_kwargs
+
+
+@pytest.mark.parametrize('func, args, kwargs, expected', [
+    ('mean', (), {}, {'keep_attrs': False}),
+    ('mean', ('x',), {'keep_attrs': None}, {'keep_attrs': False}),
+    ('mean', (), {'keep_attrs': True}, {'keep_attrs': True}),
+    ('mean', (), {'keep_attrs': False}, {'keep_attrs': False}),
+    ('reduce', (np.mean, 'x'), {}, {'keep_attrs': False}),
+    ('reduce', (np.mean,), {'keep_attrs': True}, {'keep_attrs': True}),
+])
+def test_later_form_gives_keep_attrs_only_when_absent(later_form, func, args, kwargs, expected):
+    assert later_form(func, args, kwargs) == expected
+
+
+def test_later_form_keeps_a_positional_keep_attrs(later_form):
+    if not _positional_keep_attrs():
+        pytest.skip('keep_attrs is keyword-only on this xarray')
+    assert later_form('reduce', (np.mean, 'x', None, True), {}) == {}
+
+
+def test_later_form_follows_the_keep_attrs_option(later_form):
+    with xr.set_options(keep_attrs=True):
+        assert later_form('mean', (), {}) == {}
