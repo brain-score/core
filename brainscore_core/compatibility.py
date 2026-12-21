@@ -21,7 +21,9 @@ A subject is compatible with a benchmark when all five hold:
 5. a subject that predicts the units of a brain space itself (the trait
    ``units:<space>``) is scored only by a benchmark whose ``direct_spaces`` (its
    own space and each space with an exact index map into it; none when absent)
-   contain that space; two ``units:`` traits are a malformed declaration.
+   contain that space; two ``units:`` traits are a malformed declaration, and a
+   ``direct_spaces`` that is not a set, frozenset, list or tuple of ``str`` (a
+   bare ``str`` included) raises ``TypeError``.
 
 The benchmark declares the inputs its human participants received. A subject
 that takes in only some of them still runs: the streams it cannot take in
@@ -164,7 +166,8 @@ def check_channel_compatibility(subject: Subject, benchmark) -> CompatibilityMat
     an instruction alone does not make a pair applicable (rule 5.2).
 
     Decides from declarations only (rule 5.3). Raises ``TypeError`` for an object
-    that is not a :class:`Subject`. Raises
+    that is not a :class:`Subject`, and for a benchmark ``direct_spaces`` that is
+    not a collection of ``str``. Raises
     :class:`CompatibilityError` before compute when valid declarations do not
     fit, and ``ValueError`` when a declaration is malformed (a field spelled the
     way benchmarks do not read, no inputs, a bad channel name, direction or form,
@@ -251,6 +254,7 @@ def check_channel_compatibility(subject: Subject, benchmark) -> CompatibilityMat
     if len(spaces) > 1:
         raise ValueError(f'a subject predicts the units of one space; {subject_id} declares '
                          f'{[_UNITS + space for space in spaces]}')
+    direct_spaces = _direct_spaces(benchmark, benchmark_id)
     required_traits = required_traits_for(getattr(benchmark, 'required_traits', None),
                                            getattr(benchmark, 'trial_memory', 'none'))
 
@@ -323,7 +327,7 @@ def check_channel_compatibility(subject: Subject, benchmark) -> CompatibilityMat
             f"subject '{subject_id}' declares {sorted(subject.traits) or 'none'}."
         )
 
-    space, direct_spaces = (spaces[0], getattr(benchmark, 'direct_spaces', frozenset())) if spaces else (None, ())
+    space = spaces[0] if spaces else None
     if space is not None and space not in direct_spaces:
         raise CompatibilityError(
             f'{subject_id} predicts the units of {space} itself ({_UNITS}{space}), and '
@@ -502,6 +506,15 @@ def _format_channels(channels: Set[str]) -> str:
         + ", ".join(repr(channel) for channel in sorted(channels, key=repr))
         + "}"
     )
+
+
+def _direct_spaces(benchmark, benchmark_id: str):
+    """The ``direct_spaces`` of ``benchmark`` (none when absent); ``TypeError`` unless a collection of ``str``."""
+    value = getattr(benchmark, 'direct_spaces', frozenset())
+    if not isinstance(value, (set, frozenset, list, tuple)) or not all(isinstance(space, str) for space in value):
+        raise TypeError(f"Benchmark '{benchmark_id}' sets direct_spaces to {value!r}; give a set, frozenset, "
+                        f"list or tuple of space names (str), for example frozenset({{'fsaverage'}}).")
+    return value
 
 
 def _benchmark_identifier(benchmark) -> str:
