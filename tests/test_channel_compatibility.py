@@ -584,6 +584,32 @@ def test_a_subject_with_no_units_trait_is_unchanged_by_direct_spaces(fields):
     assert check_channel_compatibility(_UnitsSubject({"choice:any_labels"}), _direct_benchmark(**fields)) == plain
 
 
+@pytest.mark.parametrize("direct_spaces", [["fsaverage", "fsaverage5"], ("fsaverage5",), {"fsaverage5"}])
+def test_a_list_tuple_or_set_of_direct_spaces_matches_as_a_frozenset(direct_spaces):
+    subject = _UnitsSubject({"units:fsaverage5"})
+    assert (check_channel_compatibility(subject, _direct_benchmark(direct_spaces=direct_spaces))
+            == check_channel_compatibility(subject, _direct_benchmark(direct_spaces=frozenset({"fsaverage5"}))))
+
+
+def test_a_bare_string_of_direct_spaces_is_a_type_error_not_a_substring_match():
+    # 'fsaverage' is a substring of 'fsaverage5': read as a container of characters it would match.
+    with pytest.raises(TypeError, match=r"Benchmark 'voxels' sets direct_spaces to 'fsaverage5'; give a set"):
+        check_channel_compatibility(_UnitsSubject({"units:fsaverage"}), _direct_benchmark(direct_spaces="fsaverage5"))
+
+
+@pytest.mark.parametrize("direct_spaces", [["fsaverage5", 5], (None,), None, {"fsaverage5": 1}, b"fsaverage5"])
+def test_a_direct_spaces_that_is_not_a_collection_of_str_is_a_type_error(direct_spaces):
+    with pytest.raises(TypeError, match=r"Benchmark 'voxels' sets direct_spaces to ") as error:
+        check_channel_compatibility(_UnitsSubject({"units:fsaverage5"}), _direct_benchmark(direct_spaces=direct_spaces))
+    assert repr(direct_spaces) in str(error.value)
+
+
+def test_a_malformed_direct_spaces_is_refused_for_every_subject_before_a_channel_refusal():
+    for subject in (_UnitsSubject({"choice:any_labels"}), _UnitsSubject({"units:fsaverage5"}, out_channels=("neural:V1",))):
+        with pytest.raises(TypeError, match="sets direct_spaces to 'fsaverage5'"):
+            check_channel_compatibility(subject, _direct_benchmark(direct_spaces="fsaverage5"))
+
+
 def test_two_units_traits_are_a_malformed_declaration():
     subject = _UnitsSubject({"units:fsaverage5", "units:fsaverage"})
     with pytest.raises(ValueError, match=r"a subject predicts the units of one space; direct-model declares "
