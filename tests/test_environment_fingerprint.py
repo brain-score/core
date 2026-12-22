@@ -8,7 +8,8 @@ from types import SimpleNamespace
 import pytest
 
 from brainscore_core import environment_check
-from brainscore_core.environment_check import _accelerator, _score_environment, environment_fingerprint
+from brainscore_core.environment_check import (_accelerator, _score_environment, bit_for_bit_differences,
+                                               environment_fingerprint)
 
 
 class _Distribution:
@@ -386,48 +387,133 @@ def _attrs(threads='openblas=4,torch=4', **changes):
 
 
 def test_bit_for_bit_needs_equal_and_stated_thread_records():
-    from brainscore_core.environment_check import bit_for_bit_comparable
-    assert bit_for_bit_comparable(_attrs(), _attrs())
-    assert not bit_for_bit_comparable(_attrs(), _attrs('openblas=16,torch=8'))
+    assert not bit_for_bit_differences(_attrs(), _attrs())
+    assert bit_for_bit_differences(_attrs(), _attrs('openblas=16,torch=8'))
     missing = _attrs()
     del missing['software']['math_threads']
-    assert not bit_for_bit_comparable(missing, missing)
-    assert not bit_for_bit_comparable(_attrs(), missing)
+    assert bit_for_bit_differences(missing, missing)
+    assert bit_for_bit_differences(_attrs(), missing)
     unstated = _attrs('pools=not stated,torch=4')
-    assert not bit_for_bit_comparable(unstated, unstated)
+    assert bit_for_bit_differences(unstated, unstated)
 
 
 def test_bit_for_bit_keeps_the_other_conditions():
-    from brainscore_core.environment_check import bit_for_bit_comparable
-    assert not bit_for_bit_comparable(_attrs(), _attrs(accelerator='mps'))
-    assert not bit_for_bit_comparable(_attrs(), _attrs(environment_fingerprint='0' * 64))
+    assert bit_for_bit_differences(_attrs(), _attrs(accelerator='mps'))
+    assert bit_for_bit_differences(_attrs(), _attrs(environment_fingerprint='0' * 64))
     gone = _attrs(environment_fingerprint='unavailable: x')
-    assert not bit_for_bit_comparable(gone, gone)
+    assert bit_for_bit_differences(gone, gone)
     unknown = _attrs()
     unknown['code_commits']['brainscore_core'] = None
-    assert not bit_for_bit_comparable(unknown, unknown)
+    assert bit_for_bit_differences(unknown, unknown)
 
 
 def test_bit_for_bit_reads_a_package_not_imported_as_a_stated_value():
-    from brainscore_core.environment_check import bit_for_bit_comparable
     both, one = _attrs(), _attrs()
     both['code_commits']['brainscore_vision'] = 'not imported'
     one['code_commits']['brainscore_vision'] = 'b' * 40
-    assert bit_for_bit_comparable(both, both)          # both not imported: equal for that package
-    assert not bit_for_bit_comparable(both, one)       # not imported against a commit
+    assert not bit_for_bit_differences(both, both)          # both not imported: equal for that package
+    assert bit_for_bit_differences(both, one)       # not imported against a commit
     unknown = _attrs()
     unknown['code_commits']['brainscore_vision'] = None
-    assert not bit_for_bit_comparable(unknown, unknown)  # unknown stays not comparable
+    assert bit_for_bit_differences(unknown, unknown)  # unknown stays not comparable
 
 
 def test_bit_for_bit_leaves_out_the_commits_of_the_named_packages():
-    from brainscore_core.environment_check import bit_for_bit_comparable
     first, second = _attrs(), _attrs()
     first['code_commits']['brainscore'] = 'b' * 40
     second['code_commits']['brainscore'] = None
-    assert not bit_for_bit_comparable(first, second)
-    assert bit_for_bit_comparable(first, second, commits_left_out=['brainscore'])
-    assert not bit_for_bit_comparable(first, _attrs(accelerator='mps'), commits_left_out=['brainscore'])
+    assert bit_for_bit_differences(first, second)
+    assert not bit_for_bit_differences(first, second, commits_left_out=['brainscore'])
+    assert bit_for_bit_differences(first, _attrs(accelerator='mps'), commits_left_out=['brainscore'])
     no_commits = {'software': _attrs()['software']}
-    assert not bit_for_bit_comparable(no_commits, no_commits)
-    assert bit_for_bit_comparable(no_commits, first, commits_left_out=['brainscore_core', 'brainscore'])
+    assert bit_for_bit_differences(no_commits, no_commits)
+    assert not bit_for_bit_differences(no_commits, first, commits_left_out=['brainscore_core', 'brainscore'])
+
+
+def _reference_rule(first, second, commits_left_out=()):
+    """The rule as one boolean, written on its own: the sentences must decide the same."""
+    def stated(value):
+        return isinstance(value, str) and "not stated" not in value and not value.startswith("unavailable: ")
+    software = [attrs.get("software") or {} for attrs in (first, second)]
+    for key in ("environment_fingerprint", "accelerator", "math_threads"):
+        a, b = (entry.get(key) for entry in software)
+        if not (stated(a) and a == b):
+            return False
+    commits = [{package: commit for package, commit in (attrs.get("code_commits") or {}).items()
+                if package not in commits_left_out} for attrs in (first, second)]
+    return (commits[0] == commits[1] and (bool(commits[0]) or bool(commits_left_out))
+            and all(commit is not None for commit in commits[0].values()))
+
+
+def _commits(**commits):
+    return {'software': _attrs()['software'], 'code_commits': commits}
+
+
+RECORDS = {
+    'base': _attrs(),
+    'other fingerprint': _attrs(environment_fingerprint='0' * 64),
+    'unavailable fingerprint': _attrs(environment_fingerprint='unavailable: OSError: /Users/someone/x'),
+    'no fingerprint': _attrs(environment_fingerprint=None),
+    'other accelerator': _attrs(accelerator='mps'),
+    'accelerator not stated': _attrs(accelerator='not stated'),
+    'accelerator not a text': _attrs(accelerator=3),
+    'other threads': _attrs('openblas=16,torch=8'),
+    'threads partly stated': _attrs('pools=not stated,torch=4'),
+    'no software': {'code_commits': {'brainscore_core': 'a' * 40}},
+    'software None': {'software': None, 'code_commits': None},
+    'empty': {},
+    'no commits': {'software': _attrs()['software']},
+    'empty commits': _commits(),
+    'other commit': _commits(brainscore_core='b' * 40),
+    'unknown commit': _commits(brainscore_core=None),
+    'empty text commit': _commits(brainscore_core=''),
+    'more packages': _commits(brainscore_core='a' * 40, brainscore='c' * 40),
+    'not imported': _commits(brainscore_core='a' * 40, brainscore='not imported'),
+    'unknown second package': _commits(brainscore_core='a' * 40, brainscore=None),
+}
+
+
+@pytest.mark.parametrize('left_out', [(), ('brainscore',), ('brainscore_core',), ('brainscore_core', 'brainscore'),
+                                      ('another',)])
+@pytest.mark.parametrize('first', RECORDS)
+def test_the_differences_decide_as_the_reference_rule(first, left_out):
+    for second in RECORDS:
+        a, b = RECORDS[first], RECORDS[second]
+        differences = bit_for_bit_differences(a, b, commits_left_out=left_out)
+        assert isinstance(differences, tuple)
+        assert (not differences) == _reference_rule(a, b, left_out), (first, second, differences)
+
+
+def test_a_difference_names_the_entry_and_both_values_sorted_by_entry():
+    first = _attrs(environment_fingerprint='0' * 64)
+    second = _attrs('openblas=16,torch=8', accelerator='mps')
+    first['code_commits'] = {'brainscore_vision': 'not imported', 'brainscore_core': 'a' * 40}
+    second['code_commits'] = {'brainscore_core': 'b' * 40, 'brainscore_vision': 'c' * 40}
+    assert bit_for_bit_differences(first, second) == (
+        "accelerator: 'cpu' and 'mps'. 'cpu' is also written when torch was not imported.",
+        f"code_commits of brainscore_core: '{'a' * 40}' and '{'b' * 40}'.",
+        f"code_commits of brainscore_vision: 'not imported' and '{'c' * 40}'. "
+        "One run imported the package and the other did not.",
+        f"environment_fingerprint: '{'0' * 64}' and '{'f' * 64}'.",
+        "math_threads: 'openblas=4,torch=4' and 'openblas=16,torch=8'.")
+    assert bit_for_bit_differences(first, second, commits_left_out=['brainscore_core', 'brainscore_vision']) == tuple(
+        sentence for sentence in bit_for_bit_differences(first, second) if not sentence.startswith('code_commits'))
+
+
+def test_a_value_that_is_not_stated_names_its_side():
+    base = _attrs()
+    assert bit_for_bit_differences(base, RECORDS['no fingerprint']) == (
+        'environment_fingerprint: not stated in the second score.',)
+    assert bit_for_bit_differences(RECORDS['threads partly stated'], base) == (
+        'math_threads: not stated in the first score.',)
+    assert bit_for_bit_differences(RECORDS['unknown commit'], RECORDS['unknown commit']) == (
+        'code_commits of brainscore_core: not stated in the first and the second score.',)
+    assert bit_for_bit_differences(base, RECORDS['more packages']) == (
+        'code_commits of brainscore: not stated in the first score.',)
+    assert bit_for_bit_differences(RECORDS['no commits'], RECORDS['empty commits']) == (
+        'code_commits: not stated in the first and the second score.',)
+
+
+def test_a_sentence_does_not_repeat_the_path_in_an_unavailable_fingerprint():
+    assert bit_for_bit_differences(RECORDS['unavailable fingerprint'], _attrs()) == (
+        'environment_fingerprint: not stated in the first score.',)

@@ -4,7 +4,8 @@ Public API: ``check_env_bounds`` (drift messages only), ``describe_env`` (one
 row per checked package, passing or not), ``warn_on_drift`` (the warning
 ``import brainscore_core`` emits), ``environment_fingerprint`` (the hash of
 the installed package list that every score's ``software`` carries),
-``bit_for_bit_comparable`` (whether two scores may be compared bit for bit) and
+``bit_for_bit_differences`` (why two scores may not be compared bit for bit; empty
+when they may) and
 ``code_commit`` (the commit of the checkout that holds a package folder).
 ``python -m brainscore.doctor`` prints ``describe_env`` as a table and the
 fingerprint.
@@ -54,7 +55,7 @@ from importlib.metadata import version, PackageNotFoundError
 from pathlib import Path
 from typing import Collection, Dict, List, Optional, Tuple
 
-__all__ = ["UNAVAILABLE", "bit_for_bit_comparable", "check_env_bounds", "code_commit", "describe_env",
+__all__ = ["UNAVAILABLE", "bit_for_bit_differences", "check_env_bounds", "code_commit", "describe_env",
            "environment_distributions", "environment_fingerprint", "math_threads", "warn_on_drift"]
 
 # (distribution name, ok(version_tuple) -> bool, human-readable bound)
@@ -338,28 +339,44 @@ def math_threads() -> str:
     return ",".join(sorted(parts + pools))
 
 
-def bit_for_bit_comparable(first: dict, second: dict, commits_left_out: Collection[str] = ()) -> bool:
-    """Whether two score ``attrs`` mappings may be compared bit for bit (the rule of ``environment_fingerprint``).
+def bit_for_bit_differences(first: dict, second: dict, commits_left_out: Collection[str] = ()) -> Tuple[str, ...]:
+    """Why two score ``attrs`` mappings may not be compared bit for bit; empty when they may.
 
-    True only when the fingerprints are equal and stated, ``accelerator`` and
-    ``math_threads`` are equal and stated (a record missing or with a ``not stated`` part
-    never counts), and every code commit is known and equal. ``'not imported'`` is a
-    stated value: two records that both state it for a package are equal for that
-    package, and it is not equal to a commit; None (unknown) is never comparable.
-    ``commits_left_out`` names packages whose commits are not compared (a caller that
-    compares them itself); with names given, records with no other commit are comparable.
+    One sentence for each entry that differs or is not stated, sorted by the name of the
+    entry (the rule of ``environment_fingerprint``). ``environment_fingerprint``,
+    ``accelerator`` and ``math_threads`` must be equal and stated (a record missing or with
+    a ``not stated`` part never counts), and every code commit known and equal.
+    ``'not imported'`` is a stated value: two records that both state it for a package are
+    equal for that package, and it is not equal to a commit; None (unknown) is never
+    comparable. ``commits_left_out`` names packages whose commits are not compared (a caller
+    that compares them itself); with names given, records with no other commit are comparable.
+    The reason of an unavailable fingerprint is not repeated: it can hold a path.
     """
     def stated(value):
         return isinstance(value, str) and "not stated" not in value and not value.startswith(UNAVAILABLE)
+
+    def difference(name, values, known, hint=""):
+        sides = [side for side, value in zip(("first", "second"), values) if not known(value)]
+        if sides:
+            return [f"{name}: not stated in the {' and the '.join(sides)} score."]
+        return [] if values[0] == values[1] else [f"{name}: {values[0]!r} and {values[1]!r}.{hint}"]
+
     software = [attrs.get("software") or {} for attrs in (first, second)]
-    for key in ("environment_fingerprint", "accelerator", "math_threads"):
-        a, b = (entry.get(key) for entry in software)
-        if not (stated(a) and a == b):
-            return False
     commits = [{package: commit for package, commit in (attrs.get("code_commits") or {}).items()
                 if package not in commits_left_out} for attrs in (first, second)]
-    return (commits[0] == commits[1] and (bool(commits[0]) or bool(commits_left_out))
-            and all(commit is not None for commit in commits[0].values()))
+    accelerators, fingerprints, threads = ([entry.get(key) for entry in software] for key in
+                                           ("accelerator", "environment_fingerprint", "math_threads"))
+    found = difference("accelerator", accelerators, stated,
+                       " 'cpu' is also written when torch was not imported." if "cpu" in accelerators else "")
+    if not (commits[0] or commits[1] or commits_left_out):
+        found.append("code_commits: not stated in the first and the second score.")
+    for package in sorted({*commits[0], *commits[1]}):
+        values = [entry.get(package) for entry in commits]
+        found += difference(f"code_commits of {package}", values, lambda commit: commit is not None,
+                            " One run imported the package and the other did not." if "not imported" in values else "")
+    found += difference("environment_fingerprint", fingerprints, stated)
+    found += difference("math_threads", threads, stated)
+    return tuple(found)
 
 
 def _installed(distribution: str) -> Optional[str]:
