@@ -470,6 +470,10 @@ RECORDS = {
     'more packages': _commits(brainscore_core='a' * 40, brainscore='c' * 40),
     'not imported': _commits(brainscore_core='a' * 40, brainscore='not imported'),
     'unknown second package': _commits(brainscore_core='a' * 40, brainscore=None),
+    'path as accelerator': _attrs(accelerator='/Users/someone/data'),
+    'address as accelerator': _attrs(accelerator='192.0.2.1'),
+    'address as commit': _commits(brainscore_core='192.0.2.1'),
+    'path as package': _commits(**{'brainscore_core': 'a' * 40, '/home/someone/code': None}),
 }
 
 
@@ -517,3 +521,61 @@ def test_a_value_that_is_not_stated_names_its_side():
 def test_a_sentence_does_not_repeat_the_path_in_an_unavailable_fingerprint():
     assert bit_for_bit_differences(RECORDS['unavailable fingerprint'], _attrs()) == (
         'environment_fingerprint: not stated in the first score.',)
+
+
+UNSAFE = ['/Users/someone/data', 'C:\\Users\\someone', '~/data', 'file:///home/someone/x', '192.0.2.1', '192.0.2.1:8080',
+          'fe80::1', 'ip-192-0-2-1', 'host.example.org', 'someone@example.org', 'NVIDIA /Users/someone', 'cpu\n',
+          'NVIDIA 192.0.2.1', 'a' * 500]
+
+
+@pytest.mark.parametrize('unsafe', UNSAFE)
+@pytest.mark.parametrize('entry', ['accelerator', 'environment_fingerprint', 'math_threads', 'commit'])
+def test_a_value_of_no_known_form_is_not_shown_on_either_side(entry, unsafe):
+    safe = _attrs()
+    record = _attrs()
+    if entry == 'commit':
+        record['code_commits']['brainscore_core'] = unsafe
+    else:
+        record['software'][entry] = unsafe
+    normal = {'accelerator': 'cpu', 'environment_fingerprint': 'f' * 64, 'math_threads': 'openblas=4,torch=4',
+              'commit': 'a' * 40}[entry]
+    [first] = bit_for_bit_differences(record, safe)
+    [second] = bit_for_bit_differences(safe, record)
+    assert f": a value that is not shown and '{normal}'." in first
+    assert f": '{normal}' and a value that is not shown." in second
+    assert unsafe not in first + second
+    assert bit_for_bit_differences(record, record) == ()              # the decision reads the original value
+
+
+def test_two_different_values_that_are_not_shown_stay_different():
+    assert bit_for_bit_differences(_attrs(accelerator='/a'), _attrs(accelerator='/b')) == (
+        'accelerator: a value that is not shown and a value that is not shown.',)
+
+
+@pytest.mark.parametrize('unsafe', UNSAFE)
+def test_a_package_name_of_no_known_form_is_not_shown(unsafe):
+    absent = _commits(**{'brainscore_core': 'a' * 40, unsafe: None})
+    other = _commits(**{'brainscore_core': 'a' * 40, unsafe: 'b' * 40})
+    assert bit_for_bit_differences(absent, _attrs()) == (
+        'code_commits of a package that is not shown: not stated in the first and the second score.',)
+    assert bit_for_bit_differences(_attrs(), other) == (
+        'code_commits of a package that is not shown: not stated in the first score.',)
+
+
+@pytest.mark.parametrize('entry, value', [
+    ('accelerator', 'mps'), ('accelerator', 'cuda'), ('accelerator', 'cuda:0'), ('accelerator', 'NVIDIA A10G'),
+    ('accelerator', 'NVIDIA A100-SXM4-40GB'), ('accelerator', 'NVIDIA A100-SXM4-40GB MIG 1g.5gb'),
+    ('accelerator', 'Tesla V100-SXM2-16GB'), ('accelerator', 'NVIDIA GeForce RTX 3090 Ti'),
+    ('accelerator', 'NVIDIA TITAN X (Pascal)'), ('environment_fingerprint', '0123456789abcdef' * 4),
+    ('math_threads', 'openblas=1,openblas=16,openblas=16,openmp=16,torch=absent')])
+def test_a_normal_value_is_shown(entry, value):
+    record = _attrs()
+    record['software'][entry] = value
+    [sentence] = bit_for_bit_differences(_attrs(), record)
+    assert sentence.startswith(f"{entry}: '{_attrs()['software'][entry]}' and '{value}'.")
+
+
+@pytest.mark.parametrize('commit', ['0123456789abcdef0123456789abcdef01234567', 'not imported'])
+def test_a_normal_commit_is_shown(commit):
+    [sentence] = bit_for_bit_differences(_attrs(), _commits(brainscore_core=commit))
+    assert sentence.startswith(f"code_commits of brainscore_core: '{'a' * 40}' and '{commit}'.")

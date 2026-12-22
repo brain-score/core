@@ -339,6 +339,22 @@ def math_threads() -> str:
     return ",".join(sorted(parts + pools))
 
 
+# The only texts a sentence of ``bit_for_bit_differences`` repeats, one form for each kind of
+# entry. No form accepts a path or a network address (no ``/``, ``\``, ``@`` or free dot or colon).
+_SHOWN = {
+    "accelerator": r"cpu|mps|cuda(:[0-9]{1,3})?|(NVIDIA|Tesla|Quadro|GeForce|TITAN|GRID|AMD|Radeon|Intel)"
+                   r"[A-Za-z0-9 ()-]{0,60}( [0-9]{1,2}g\.[0-9]{1,3}gb)?",
+    "commit": r"not imported|[0-9a-f]{7,64}",
+    "environment_fingerprint": r"[0-9a-f]{64}",
+    "math_threads": r"[a-z]{1,12}=([0-9]{1,5}|absent)(,[a-z]{1,12}=([0-9]{1,5}|absent)){0,31}",
+    "package": r"[A-Za-z_][A-Za-z0-9_]{0,63}",
+}
+
+
+def _is_shown(kind: str, text) -> bool:
+    return isinstance(text, str) and re.fullmatch(_SHOWN[kind], text) is not None
+
+
 def bit_for_bit_differences(first: dict, second: dict, commits_left_out: Collection[str] = ()) -> Tuple[str, ...]:
     """Why two score ``attrs`` mappings may not be compared bit for bit; empty when they may.
 
@@ -350,32 +366,38 @@ def bit_for_bit_differences(first: dict, second: dict, commits_left_out: Collect
     equal for that package, and it is not equal to a commit; None (unknown) is never
     comparable. ``commits_left_out`` names packages whose commits are not compared (a caller
     that compares them itself); with names given, records with no other commit are comparable.
-    The reason of an unavailable fingerprint is not repeated: it can hold a path.
+    The values are compared as they are, but a sentence repeats only text of a known form
+    (``_SHOWN``): any other value or package name can hold a path or an address, so a fixed
+    label stands in its place.
     """
     def stated(value):
         return isinstance(value, str) and "not stated" not in value and not value.startswith(UNAVAILABLE)
 
-    def difference(name, values, known, hint=""):
+    def difference(name, kind, values, known, hint=""):
         sides = [side for side, value in zip(("first", "second"), values) if not known(value)]
         if sides:
             return [f"{name}: not stated in the {' and the '.join(sides)} score."]
-        return [] if values[0] == values[1] else [f"{name}: {values[0]!r} and {values[1]!r}.{hint}"]
+        if values[0] == values[1]:
+            return []
+        a, b = (repr(value) if _is_shown(kind, value) else "a value that is not shown" for value in values)
+        return [f"{name}: {a} and {b}.{hint}"]
 
     software = [attrs.get("software") or {} for attrs in (first, second)]
     commits = [{package: commit for package, commit in (attrs.get("code_commits") or {}).items()
                 if package not in commits_left_out} for attrs in (first, second)]
     accelerators, fingerprints, threads = ([entry.get(key) for entry in software] for key in
                                            ("accelerator", "environment_fingerprint", "math_threads"))
-    found = difference("accelerator", accelerators, stated,
+    found = difference("accelerator", "accelerator", accelerators, stated,
                        " 'cpu' is also written when torch was not imported." if "cpu" in accelerators else "")
     if not (commits[0] or commits[1] or commits_left_out):
         found.append("code_commits: not stated in the first and the second score.")
-    for package in sorted({*commits[0], *commits[1]}):
+    for package in sorted({*commits[0], *commits[1]}, key=str):
+        name = package if _is_shown("package", package) else "a package that is not shown"
         values = [entry.get(package) for entry in commits]
-        found += difference(f"code_commits of {package}", values, lambda commit: commit is not None,
+        found += difference(f"code_commits of {name}", "commit", values, lambda commit: commit is not None,
                             " One run imported the package and the other did not." if "not imported" in values else "")
-    found += difference("environment_fingerprint", fingerprints, stated)
-    found += difference("math_threads", threads, stated)
+    found += difference("environment_fingerprint", "environment_fingerprint", fingerprints, stated)
+    found += difference("math_threads", "math_threads", threads, stated)
     return tuple(found)
 
 
