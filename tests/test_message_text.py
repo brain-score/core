@@ -4,6 +4,7 @@ On numpy 2 the ``repr`` of a numpy scalar names its type (``np.str_('s0')``). Ea
 the exact text, so on numpy 1 it holds the text itself and on numpy 2 it finds a scalar that a message formats bare."""
 import logging
 import re
+import threading
 
 import numpy as np
 import pandas as pd
@@ -59,6 +60,34 @@ def _refusal(channel, problem):
     (np.array([S0, 1], dtype=object), "array(['s0', 1], dtype=object)"), ('s0', "'s0'"), (None, 'None')])
 def test_a_value_is_shown_as_numpy_1_writes_it(value, text):
     assert plain_repr(value) == text
+
+
+def test_a_custom_formatter_of_the_caller_stays_in_force():
+    with np.printoptions(formatter={'int': lambda value: 'CUSTOM'}, precision=2):
+        assert plain_repr([np.array([1]), S0]) == "[array([CUSTOM]), 's0']"
+        assert plain_repr(np.array([0.123456])) == 'array([0.12])'
+        assert repr(np.array([1])) == 'array([CUSTOM])'         # and after the call
+
+
+@pytest.mark.parametrize('caller', [{}, {'precision': 2, 'formatter': {'int': lambda value: 'CUSTOM'}}])
+def test_another_thread_does_not_see_the_options_of_a_call(caller):
+    def in_a_thread():
+        seen = []
+        thread = threading.Thread(target=lambda: seen.append((np.get_printoptions(), repr(np.array([1])))))
+        thread.start()
+        thread.join()
+        return seen[0]
+
+    class Shown:
+        def __repr__(self):         # runs during the call, while the options of the call are set
+            during.append(in_a_thread())
+            return 'shown'
+
+    during = []
+    with np.printoptions(**caller):
+        before = in_a_thread()
+        assert plain_repr([Shown()]) == '[shown]'
+        assert during == [before] and in_a_thread() == before
 
 
 # --- io_catalog --------------------------------------------------------------------------------------------------
