@@ -88,8 +88,8 @@ class Score(DataAssembly):
                     try:
                         self.attrs[attr_key].__setitem__(key, value)
                     except Exception as e:
-                        _logger.debug(f"failed to set {plain_repr(key, str)}={plain_repr(value, str)} on raw values: "
-                                      + plain_repr(e))
+                        _logger.debug(f"failed to set {plain_repr(key, format)}={plain_repr(value, format)} "
+                                      f"on raw values: {plain_repr(e)}")
 
     @classmethod
     def merge(cls, *scores, exception_handling: str = 'ignore'):

@@ -383,3 +383,21 @@ def test_a_failed_reduction_of_raw_values_is_logged_plainly(caplog):
     with caplog.at_level(logging.DEBUG, logger='brainscore_core.metrics'):
         score.mean(_apply_raw=True)
     assert caplog.messages[-1] == "reduce on raw values failed: KeyError('s0')"
+
+
+def test_a_logged_number_keeps_the_text_of_an_f_string(caplog):
+    """The f-string text of a float32 has the digits of its float64 value; its ``str`` has not."""
+    class Raw:
+        def __setitem__(self, key, value):
+            raise KeyError('x')
+
+    score = Score([1., 2.], coords={'aggregation': ['center', 'error']}, dims=['aggregation'])
+    score.attrs[Score.RAW_VALUES_KEY] = Raw()
+    with caplog.at_level(logging.DEBUG, logger='brainscore_core.metrics'):
+        score[0] = np.float32(0.1)
+    assert caplog.messages[-1] == "failed to set 0=0.10000000149011612 on raw values: KeyError('x')"
+
+
+def test_a_value_in_the_form_of_an_f_string_field():
+    assert [plain_repr(value, format) for value in (S0, np.float32(0.1), [S0], np.array(['a', 'b']))] == [
+        's0', '0.10000000149011612', "['s0']", "['a' 'b']"]
