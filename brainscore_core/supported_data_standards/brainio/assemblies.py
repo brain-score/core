@@ -40,6 +40,8 @@ import pandas as pd
 import xarray as xr
 from xarray import DataArray, IndexVariable
 
+from .stimuli import _text_as_object
+
 BRAINIO_CHUNKS = 'BRAINIO_CHUNKS'
 
 _logger = logging.getLogger(__name__)
@@ -560,25 +562,37 @@ def _gather_indexes_later_form(assembly):
             # One coordinate on a dimension without an index becomes the index of the dimension, under the name of
             # the dimension, as `set_index` did on xarray 2022.3.0. Later xarray keeps the name of the coordinate.
             name, = coord_names
-            assembly = assembly.assign_coords({dim: (dim, pd.Index(assembly.coords[name].values))}).drop_vars(name)
+            values = assembly.coords[name].values
+            index = pd.Index(values, dtype=_pandas_dtype(values))
+            assembly = assembly.assign_coords({dim: (dim, index)}).drop_vars(name)
         elif coord_names:
             assembly = _with_level_dtypes(assembly, coord_names)
             assembly = assembly.set_index(append=True, **{dim: coord_names})
     return assembly
 
 
+def _pandas_dtype(values):
+    """
+    The dtype for a pandas object made from this array: object for text and for objects, else None (the dtype of the
+    array). pandas 2 chooses the same without it; pandas 3 chooses its string dtype for text and turns None into NaN.
+    """
+    return object if values.dtype.kind in 'OU' else None
+
+
 def _with_level_dtypes(assembly, names):
     """
     xarray 2022.3.0 built each MultiIndex level through pd.Categorical, which gives an object coordinate the dtype
     of its values (int64 for integers); later xarray keeps the object dtype. Give such a coordinate the values of
-    pd.Categorical, which are the level values of xarray 2022.3.0.
+    pd.Categorical, which are the level values of xarray 2022.3.0. A coordinate in the string dtype of pandas
+    becomes an object coordinate.
     """
     for name in names:
         variable = assembly.coords[name].variable
-        if variable.dtype != object:
+        is_pandas_text = isinstance(variable.dtype, pd.StringDtype)
+        if variable.dtype != object and not is_pandas_text:
             continue
         values = np.asarray(pd.Categorical(variable.values))
-        if values.dtype != object:
+        if values.dtype != object or is_pandas_text:
             assembly = assembly.assign_coords({name: variable.copy(data=values)})
     return assembly
 
@@ -645,9 +659,11 @@ class StimulusMergeAssemblyLoader(StimulusReferenceAssemblyLoader):
     def merge_stimulus_set_meta(self, assy, stimulus_set):
         dim_name, index_column = "presentation", "stimulus_id"
         assy = _reset_indexes(assy)
-        df_of_coords = pd.DataFrame(coords_for_dim(assy, dim_name))
+        # both sides of the join hold text in the object dtype, so that the ids compare as the same type
+        df_of_coords = pd.DataFrame({name: pd.Series(values, dtype=_pandas_dtype(values))
+                                     for name, values in coords_for_dim(assy, dim_name).items()})
         cols_to_use = stimulus_set.columns.difference(df_of_coords.columns.difference([index_column]))
-        merged = df_of_coords.merge(stimulus_set[cols_to_use], on=index_column, how="left")
+        merged = df_of_coords.merge(_text_as_object(stimulus_set[cols_to_use]), on=index_column, how="left")
         for col in stimulus_set.columns:
             assy[col] = (dim_name, merged[col])
         assy = self.assembly_class(data=assy)

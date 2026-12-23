@@ -9,15 +9,15 @@ description = ""
 authors = []
 license = { 'file' = 'LICENSE' }
 readme = "README.md"
-requires-python = ">=3.11,<3.12"
+requires-python = ">=3.11,<3.15"
 
 dependencies = [
     "tqdm",
-    "numpy<2",
+    "numpy>=1.26,<3",
     "boto3", # AWS S3 client for brainio lite
     "netCDF4", # NetCDF file format for brainio lite
-    "xarray==2022.3.0",  # tested pre-index-refactor release; keep unified installs reproducible
-    "pandas<3", # DataFrames for brainio lite; xarray 2022.3 cannot write pandas 3 string columns
+    "xarray>=2022.3.0", # both index forms are supported; the constraints file of unified pins the tested version
+    "pandas>=2.3,<4", # DataFrames for brainio lite; pandas 3 needs a later xarray than 2022.3.0
     "Pillow", # Image processing for brainio lite
     "psycopg2-binary", # postgres driver
     # submission
@@ -40,7 +40,7 @@ test = [
 
 [build-system]
 requires = [
-    "setuptools>=65,<69",
+    "setuptools>=65,<85", # a later one can refuse the license table above; its replacement needs setuptools 77
     "wheel"
 ]
 build-backend = "setuptools.build_meta"

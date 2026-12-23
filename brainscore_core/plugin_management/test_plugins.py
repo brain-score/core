@@ -10,6 +10,7 @@ from .environment_manager import EnvironmentManager
 
 PLUGIN_TYPES = ['benchmarks', 'data', 'metrics', 'models']
 RECOGNIZED_TEST_FILES = r'test.*\.py'
+_SUPPORTED_PYTHON = r'3\.1[1-4](?!\d)'  # the range of requires-python in pyproject.toml
 GENERIC_PLUGIN_TEST_FILENAME = "generic_plugin_tests.py"
 MODEL_SUBSET = ['hmax', 'alexnet', 'CORnet-S', 'resnet-50-robust', 'voneresnet-50-non_stochastic', 
                 'resnet18-local_aggregation', 'grcnn_robust_v1', 'custom_model_cv_18_dagger_408', 
@@ -18,7 +19,7 @@ MODEL_SUBSET = ['hmax', 'alexnet', 'CORnet-S', 'resnet-50-robust', 'voneresnet-5
 
 
 class PluginTestRunner(EnvironmentManager):
-    """Runs plugin tests (requires "test.*\.py" for each plugin)
+    r"""Runs plugin tests (requires "test.*\.py" for each plugin)
     
     Usage examples (run `test_plugins.py` file in domain-specific brain-score library, e.g. `brainscore_language`):
 
@@ -79,7 +80,8 @@ class PluginTestRunner(EnvironmentManager):
                 if len(python_specs) == 1:
                     python_spec = python_specs[0]
                     python_version = python_spec.split('python=')[1]
-                    assert python_version.startswith('3.11')
+                    assert re.match(_SUPPORTED_PYTHON, python_version), \
+                        f"\nenvironment.yml must specify a python version from 3.11 to 3.14, not {python_version}"
                 elif len(python_specs) > 1:
                     raise yaml.YAMLError('multiple versions of python found in environment.yml')
                 # (else) no python specifications, ignore

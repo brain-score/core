@@ -51,6 +51,20 @@ class TestPluginTestRunner:
         with pytest.raises(Exception):
             plugin_test_runner.validate_plugin()
 
+    @pytest.mark.parametrize('python_version, accepted', [
+        ('3.11', True), ('3.11.15', True), ('3.12', True), ('3.13', True), ('3.14', True), ('3.14.11', True),
+        ('3.1', False), ('3.8', False), ('3.10', False), ('3.15', False), ('3.110', False), ('2.7', False),
+    ])
+    def test_python_version_of_environment_yml(self, python_version, accepted):
+        plugin = self.library_path / 'brainscore_dummy' / 'plugintype' / 'dummy_plugin'
+        (plugin / 'environment.yml').write_text(f"dependencies:\n  - python={python_version}\n")
+        runner = PluginTestRunner(plugin, {})
+        if accepted:
+            runner.validate_plugin()
+        else:
+            with pytest.raises(AssertionError, match='python version'):
+                runner.validate_plugin()
+
     @pytest.mark.slow
     def test_run_tests(self):
         """Creates a conda environment, installs from the network, and purges the pip and conda caches."""

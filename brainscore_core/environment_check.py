@@ -41,6 +41,11 @@ explicitly (``hf_compat.pin_image_processor``). Both were checked against 5.14:
 GPT-2 features are bit-identical across the two majors, and the one model whose
 processor default actually moved shifts its score by 0.038%.
 
+``numpy`` 2 and ``xarray`` after 2022.3.0 are inside the bounds while the
+environment moves: the code accepts the present and the new versions. No score
+was verified on the new versions yet; the reference scores are from numpy 1.26
+and xarray 2022.3.0.
+
 Uses only ``importlib.metadata`` so ``brainscore_core`` stays free of heavy
 dependencies (no torch/transformers import).
 """
@@ -62,8 +67,8 @@ __all__ = ["UNAVAILABLE", "bit_for_bit_differences", "check_env_bounds", "code_c
 _BOUNDS = [
     ("transformers", lambda v: (4, 57) <= (v[0], v[1]) < (6, 0), ">=4.57,<6"),
     ("scikit-learn", lambda v: (1, 7) <= (v[0], v[1]) < (1, 8), ">=1.7,<1.8"),
-    ("numpy", lambda v: (1, 21) <= (v[0], v[1]) < (2, 0), ">=1.21,<2"),
-    ("xarray", lambda v: (v[0], v[1], v[2]) == (2022, 3, 0), "==2022.3.0"),
+    ("numpy", lambda v: (1, 26) <= (v[0], v[1]) < (3, 0), ">=1.26,<3"),
+    ("xarray", lambda v: v >= (2022, 3, 0), ">=2022.3.0"),
 ]
 
 

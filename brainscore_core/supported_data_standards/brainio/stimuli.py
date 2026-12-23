@@ -32,6 +32,15 @@ import pandas as pd
 _logger = logging.getLogger(__name__)
 
 
+def _text_as_object(table):
+    """
+    The table with each text column in the object dtype. pandas 3 reads and builds text columns in its string dtype,
+    pandas 2 in the object dtype.
+    """
+    text = {name: object for name, dtype in table.dtypes.items() if isinstance(dtype, pd.StringDtype)}
+    return table.astype(text) if text else table
+
+
 class StimulusSet(pd.DataFrame):
     # http://pandas.pydata.org/pandas-docs/stable/development/extending.html#subclassing-pandas-data-structures
     _metadata = pd.DataFrame._metadata + ["identifier", "get_stimulus", 'get_loader_class', "stimulus_paths", "from_files"]
@@ -69,7 +78,7 @@ class StimulusSetLoader:
         self.stimuli_directory = stimuli_directory
 
     def load(self):
-        stimulus_set = pd.read_csv(self.csv_path)
+        stimulus_set = _text_as_object(pd.read_csv(self.csv_path))
         self.correct_stimulus_id_name(stimulus_set)
         stimulus_set = self.stimulus_set_class(stimulus_set)
         stimulus_set.stimulus_paths = {row['stimulus_id']: Path(self.stimuli_directory) / row['filename']

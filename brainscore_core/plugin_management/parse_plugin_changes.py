@@ -103,7 +103,7 @@ def get_plugin_ids(plugin_type: str, new_plugin_dirs: List[str], domain_root: st
             plugin_registrations = [line for line in f if f"{registry_name}["
                                     in line.replace('\"', '\'')]
             for line in plugin_registrations:
-                result = re.search(f'{registry_name}\[.*\]', line)
+                result = re.search(rf'{registry_name}\[.*\]', line)
                 identifier = result.group(0)[len(registry_name) + 2:-2]  # remove brackets and quotes
                 plugin_ids.append(identifier)
 
