@@ -583,9 +583,9 @@ class Session(Source):
         for other, held in given.items():
             twice = sorted(layers & held)
             if twice:
-                raise ValueError(f"{who}: part {part!r} on {event.channel} holds the layer {plain_repr(twice[0])} that "
-                                 f"part {other!r} already gave; the parts of an answer hold disjoint layers (Contract "
-                                 "Rules 6.1).")
+                raise ValueError(f"{who}: part {plain_repr(part)} on {event.channel} holds the layer "
+                                 f"{plain_repr(twice[0])} that part {plain_repr(other)} already gave; the parts of an "
+                                 "answer hold disjoint layers (Contract Rules 6.1).")
         return True, (part, layers)
 
     def _check_answered_once(self, event: StreamEvent) -> list:
@@ -721,7 +721,6 @@ def _part_of(channel: str, event: StreamEvent, who: str = 'the subject') -> Opti
     part = meta[PART_KEY]
     if not isinstance(part, str) or not part:
         raise ValueError(f"meta[{PART_KEY!r}] must be a non-empty str; got {plain_repr(part)}.")
-    part = str(part)       # a label of an array: the plain text
     if parse_channel(channel)[0] != 'neural':
         raise ValueError(f"meta[{PART_KEY!r}] is a part of the neuroids of a neural answer; "
                          f"{channel!r} is not a neural channel.")
@@ -734,7 +733,8 @@ def _part_of(channel: str, event: StreamEvent, who: str = 'the subject') -> Opti
     except KeyError:
         layer = None
     if getattr(layer, 'dims', None) != ('neuroid',):
-        raise ValueError(f"{who}: part {part!r} on {channel} names no layer (no 'layer' coordinate on neuroid).")
+        raise ValueError(f"{who}: part {plain_repr(part)} on {channel} names no layer "
+                         "(no 'layer' coordinate on neuroid).")
     return part
 
 
@@ -795,7 +795,7 @@ def _join_parts(channel: str, events: list) -> Any:
     import xarray as xr
     by_part: dict = {}
     for event in events:
-        by_part.setdefault(str(event.meta[PART_KEY]), []).append(event.payload)
+        by_part.setdefault(event.meta[PART_KEY], []).append(event.payload)
     # join='exact': the events of a part, and then the parts, must have equal coordinates on every other axis.
     joined = {part: payloads[0] if len(payloads) == 1 else xr.concat(
                   payloads, dim='presentation', coords='different', compat='equals', join='exact')
@@ -804,19 +804,19 @@ def _join_parts(channel: str, events: list) -> Any:
     shown = _presentations(reference)
     for part, payload in others:
         if set(payload.dims) != set(reference.dims):
-            raise ValueError(f"{channel}: part {part!r} has the dimensions {payload.dims}, part {first!r} "
-                             f"{reference.dims}; the parts of an answer have the same dimensions.")
+            raise ValueError(f"{channel}: part {plain_repr(part)} has the dimensions {payload.dims}, part "
+                             f"{plain_repr(first)} {reference.dims}; the parts of an answer have the same dimensions.")
         other = _presentations(payload)
         for name in sorted(set(shown) | set(other), key=lambda name: (name == 'presentation', name)):
             if name not in shown or name not in other:
-                raise ValueError(f"{channel}: part {part!r} and part {first!r} differ in the presentation "
-                                 f"coordinate {name!r}: only one of them has it.")
+                raise ValueError(f"{channel}: part {plain_repr(part)} and part {plain_repr(first)} differ in the "
+                                 f"presentation coordinate {name!r}: only one of them has it.")
             a, b = shown[name], other[name]
             if not a.equals(b):
                 at = next((i for i in range(min(len(a), len(b))) if not a[i:i + 1].equals(b[i:i + 1])),
                           min(len(a), len(b)))
-                raise ValueError(f"{channel}: part {part!r} does not answer the presentations of part "
-                                 f"{first!r}: {name!r} differs first at presentation {at} "
+                raise ValueError(f"{channel}: part {plain_repr(part)} does not answer the presentations of part "
+                                 f"{plain_repr(first)}: {name!r} differs first at presentation {at} "
                                  f"({plain_repr(a[at] if at < len(a) else b[at])}); "
                                  f"{len(a)} and {len(b)} presentations.")
     return xr.concat(list(joined.values()), dim='neuroid', coords='different', compat='equals',

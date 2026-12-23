@@ -5,6 +5,7 @@ the exact text, so on numpy 1 it holds the text itself and on numpy 2 it finds a
 import logging
 import re
 import threading
+from enum import Enum
 
 import numpy as np
 import pandas as pd
@@ -305,6 +306,51 @@ def test_parts_with_other_presentations_show_the_plain_value():
             "neural:IT: part 'late' does not answer the presentations of part 'early': 'trial' differs first at "
             'presentation 1 (2.0); 2 and 2 presentations.')):
         join_events(IT, events)
+
+
+class Name(str, Enum):
+    A = 'a'         # equal to 'a', with the same hash; its str is 'Name.A'
+
+
+@pytest.mark.parametrize('other, neuroids', [('a', None), ('Name.A', 2)])
+def test_a_part_keeps_the_name_that_the_subject_gave(other, neuroids):
+    """The names 'a' and Name.A are one part (its events differ in their layers: refused), 'Name.A' is another."""
+    events = [_part(Name.A), _part(other, layer='l1')]
+    if neuroids is None:
+        with pytest.raises(ValueError, match='neuroid'):
+            join_events(IT, events)
+    else:
+        assert join_events(IT, events).sizes['neuroid'] == neuroids
+    session = Session([], [IT])
+    for event in events:
+        session.respond(event)
+    assert list(session._part_layers[IT])[0] is Name.A and len(session._part_layers[IT]) == (neuroids or 1)
+
+
+def _bare(name, dims=('presentation', 'neuroid'), **coords):
+    return StreamEvent(IT, NeuroidAssembly(np.zeros((2,) * len(dims)), dims=list(dims), coords={
+        'stimulus_id': ('presentation', IDS), 'neuroid_id': ('neuroid', [0, 1]), **coords}), None, {PART_KEY: name})
+
+
+def test_a_part_with_no_layer_is_named_plainly():
+    with pytest.raises(ValueError, match=_exactly(
+            "the subject: part 'early' on neural:IT names no layer (no 'layer' coordinate on neuroid).")):
+        join_events(IT, [_bare(PARTS[0])])
+
+
+def test_parts_with_other_dimensions_or_coordinates_are_named_plainly():
+    layer = {'layer': ('neuroid', ['l1', 'l1'])}
+    binned = _bare(PARTS[1], ('presentation', 'neuroid', 'time_bin'), time_bin_start=('time_bin', [0, 1]),
+                   time_bin_end=('time_bin', [1, 2]), **layer)
+    with pytest.raises(ValueError, match=_exactly(
+            "neural:IT: part 'late' has the dimensions ('presentation', 'neuroid', 'time_bin'), part 'early' "
+            "('presentation', 'neuroid'); the parts of an answer have the same dimensions.")):
+        join_events(IT, [_part(PARTS[0]), binned])
+    with pytest.raises(ValueError, match=_exactly(
+            "neural:IT: part 'late' and part 'early' differ in the presentation coordinate 'trial': only one of them "
+            'has it.')):
+        join_events(IT, [_part(PARTS[0], run=[1, 1]), _bare(PARTS[1], run=('presentation', [1, 1]),
+                                                            trial=('presentation', [1, 2]), **layer)])
 
 
 def test_an_object_that_is_no_event_is_shown_plainly():
