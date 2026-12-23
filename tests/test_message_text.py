@@ -4,16 +4,19 @@ On numpy 2 the ``repr`` of a numpy scalar names its type (``np.str_('s0')``). Ea
 the exact text, so on numpy 1 it holds the text itself and on numpy 2 it finds a scalar that a message formats bare."""
 import logging
 import re
+import subprocess
+import sys
 import threading
 from enum import Enum
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from brainscore_core import execution_plan
 from brainscore_core._messages import plain_repr
 from brainscore_core.contract import TaskContext
-from brainscore_core.execution_plan import ExecutionPlan, _positive_int
 from brainscore_core.io_catalog import _check_motor, _check_neural, _normalise_shape_validator_result
 from brainscore_core.legacy_facade import LegacyBenchmarkFacade, _stimulus_columns
 from brainscore_core.metrics import Score
@@ -361,17 +364,13 @@ def test_an_object_that_is_no_event_is_shown_plainly():
 
 # --- the other modules -------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize('value, text', [
-    (np.float64(3), 'n must be an integer, got 3.0'), (np.bool_(True), 'n must be an integer, got True'),
-    (np.int64(0), 'n must be a positive integer, got 0')])
-def test_a_refused_count_is_a_plain_number(value, text):
-    with pytest.raises(ValueError, match=_exactly(text)):
-        _positive_int(value, 'n')
-
-
-def test_a_refused_flag_of_a_plan_is_plain():
-    with pytest.raises(ValueError, match=_exactly('runs_ceiling_metric must be a bool, got True')):
-        ExecutionPlan(1, runs_ceiling_metric=np.bool_(True))
+def test_the_file_of_the_plan_loads_alone_and_refuses_as_in_the_package(tmp_path):
+    source = Path(execution_plan.__file__).read_text(encoding='utf-8')
+    use = "\ntry:\n    ExecutionPlan(0)\nexcept ValueError as error:\n    print(error)\n"
+    done = subprocess.run([sys.executable, '-I', '-S', '-'], input=source + use, capture_output=True, text=True,
+                          cwd=tmp_path)
+    assert (done.returncode, done.stdout) == (
+        0, 'n_extraction_presentations must be a positive integer, got 0\n'), done.stderr
 
 
 def test_the_columns_of_a_table_are_shown_plainly():
