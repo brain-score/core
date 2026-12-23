@@ -18,6 +18,7 @@ of its own: every legacy call goes through this facade.
 import hashlib
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from brainscore_core._messages import plain_repr
 from brainscore_core.compatibility import (
     CompatibilityError, ExecutionNotFeasibleError, _declares_channels)
 from brainscore_core.streaming import CONTROL_CHANNEL
@@ -405,7 +406,7 @@ class LegacyBenchmarkFacade:
         if not isinstance(self._record, str):
             raise ValueError(
                 f'{method} returns one region; several were requested '
-                f'({list(self._record)}). Use a session with one neural channel per region, '
+                f'({plain_repr(list(self._record))}). Use a session with one neural channel per region, '
                 "for example stimulus_session(stimuli, ['neural:V4', 'neural:IT']).")
         return f'neural:{self._record}'
 
@@ -547,7 +548,7 @@ def _stimulus_columns(columns: dict, stimuli, reserved=()) -> dict:
         import warnings
         warnings.warn(
             f"{len(duplicated)} stimulus_id(s) of the answer occur more than once in the presented "
-            f"table (for example {duplicated[:3]}); the facade cannot tell which row an answer "
+            f"table (for example {plain_repr(duplicated[:3])}); the facade cannot tell which row an answer "
             "belongs to, so the answer reaches the old benchmark without the stimulus columns it lacks.")
         return {}
     picked = [positions[stimulus_id][0] for stimulus_id in named]

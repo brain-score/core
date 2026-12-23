@@ -22,6 +22,7 @@ import logging
 from typing import Dict, List, Set, Tuple, Any
 import pandas as pd
 import xarray as xr
+from brainscore_core._messages import plain_repr
 from brainscore_core.supported_data_standards.brainio.assemblies import get_metadata
 
 _logger = logging.getLogger(__name__)
@@ -75,7 +76,7 @@ def validate_stimulus_set(stimulus_set, identifier="stimulus_set") -> bool:
             missing_paths.append(stimulus_id)
     
     if missing_paths:
-        raise ValidationError(f"{identifier}: Missing stimulus paths for IDs: {missing_paths[:5]}{'...' if len(missing_paths) > 5 else ''}")
+        raise ValidationError(f"{identifier}: Missing stimulus paths for IDs: {plain_repr(missing_paths[:5])}{'...' if len(missing_paths) > 5 else ''}")
     
     _logger.debug(f"{identifier}: Validation passed")
     return True

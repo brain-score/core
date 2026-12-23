@@ -11,6 +11,7 @@ import warnings
 
 import xarray as xr
 
+from brainscore_core._messages import plain_repr
 from brainscore_core.supported_data_standards.brainio.assemblies import DataAssembly, merge_data_arrays, \
     _drop_selected_levels, _levels_are_coordinates
 from brainscore_core.metrics.numeric import per_unit_pearson  # noqa: F401
@@ -73,7 +74,7 @@ class Score(DataAssembly):
                     except Exception as e:
                         if _ignore_errors:
                             # ignore errors with warning. most users will likely only want to access the main score
-                            _logger.debug(f"{func} on raw values failed: {repr(e)}")
+                            _logger.debug(f"{func} on raw values failed: {plain_repr(e)}")
                         else:
                             raise e
                 result.attrs[attr_key] = attr_value
@@ -87,7 +88,8 @@ class Score(DataAssembly):
                     try:
                         self.attrs[attr_key].__setitem__(key, value)
                     except Exception as e:
-                        _logger.debug(f"failed to set {key}={value} on raw values: " + (repr(e)))
+                        _logger.debug(f"failed to set {plain_repr(key, format)}={plain_repr(value, format)} "
+                                      f"on raw values: {plain_repr(e)}")
 
     @classmethod
     def merge(cls, *scores, exception_handling: str = 'ignore'):

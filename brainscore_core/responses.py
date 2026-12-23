@@ -19,6 +19,8 @@ import re
 from dataclasses import dataclass, replace
 from typing import Any, Optional, Sequence, Tuple, Union
 
+from ._messages import plain_repr
+
 __all__ = [
     'Scale', 'Choice', 'Text', 'Segments', 'PART_CHANNELS', 'part_columns', 'Prompt', 'trial_prompt',
     'response_channels', 'labels_of',
@@ -215,19 +217,19 @@ class Text:
 
     def __post_init__(self):
         if self.max_tokens is not None and (type(self.max_tokens) is not int or self.max_tokens < 1):
-            raise ValueError(f'max_tokens is a positive integer, not {self.max_tokens!r}')
+            raise ValueError(f'max_tokens is a positive integer, not {plain_repr(self.max_tokens)}')
         if self.temperature is not None and (
                 isinstance(self.temperature, bool) or not isinstance(self.temperature, (int, float))
                 or not math.isfinite(self.temperature) or self.temperature < 0):
-            raise ValueError(f'temperature is a finite number of 0 or more, not {self.temperature!r}')
+            raise ValueError(f'temperature is a finite number of 0 or more, not {plain_repr(self.temperature)}')
         if self.top_p is not None:
             if (isinstance(self.top_p, bool) or not isinstance(self.top_p, (int, float))
                     or not 0 < self.top_p <= 1):
-                raise ValueError(f'top_p is a number above 0 and at most 1, not {self.top_p!r}')
+                raise ValueError(f'top_p is a number above 0 and at most 1, not {plain_repr(self.top_p)}')
             if not self.temperature:
                 raise ValueError('top_p applies only to sampling; give a temperature above 0')
         if self.seed is not None and type(self.seed) is not int:
-            raise ValueError(f'seed is an integer, not {self.seed!r}')
+            raise ValueError(f'seed is an integer, not {plain_repr(self.seed)}')
 
     def directive(self) -> str:
         return ''
@@ -261,7 +263,7 @@ class Segments:
         parts = tuple(self.segments)
         if not parts or not all(isinstance(part, str) for part in parts):
             raise ValueError(f'segments is a column name or a nonempty sequence of str, '
-                             f'not {self.segments!r}')
+                             f'not {plain_repr(self.segments)}')
         empty = [i + 1 for i, part in enumerate(parts) if not part.strip()]
         if empty:
             raise ValueError(f'an empty part cannot be scored: positions {empty} have no text')
@@ -362,11 +364,11 @@ def _row_choice(response: 'Choice', stimulus_row) -> 'Choice':
     if (options is None or isinstance(options, str)
             or not all(isinstance(option, str) for option in options)):
         raise ValueError(f'Column {column!r} must hold a sequence of option '
-                         f'strings in every row; got {options!r}')
+                         f'strings in every row; got {plain_repr(options)}')
     options = tuple(options)
     if len(set(options)) != len(options):
         raise ValueError(f'The options in column {column!r} must be distinct; '
-                         f'got {options!r}')
+                         f'got {plain_repr(options)}')
     return replace(response, labels=options)
 
 
@@ -378,11 +380,11 @@ def _row_segments(response: 'Segments', stimulus_row, texts) -> 'Segments':
         parts = _cell(stimulus_row, response.segments)
         if parts is None or isinstance(parts, str):
             raise ValueError(f'Column {response.segments!r} must hold a sequence of str in every '
-                             f'row; got {parts!r}')
+                             f'row; got {plain_repr(parts)}')
         resolved = Segments(tuple(parts))
     if texts != [prepare_context(resolved.segments)]:
         raise ValueError(f'The text of a Segments row is the join of its parts '
-                         f'({prepare_context(resolved.segments)!r}); got {texts!r}')
+                         f'({prepare_context(resolved.segments)!r}); got {plain_repr(texts)}')
     return resolved
 
 

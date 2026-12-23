@@ -6,6 +6,7 @@ import re
 from typing import Any, Callable, Iterable, Iterator, Mapping, Optional
 
 from brainscore_core._evaluation.measures import note_response
+from brainscore_core._messages import plain_repr
 from brainscore_core.execution_plan import _positive_int
 
 __all__ = [
@@ -582,9 +583,9 @@ class Session(Source):
         for other, held in given.items():
             twice = sorted(layers & held)
             if twice:
-                raise ValueError(f"{who}: part {part!r} on {event.channel} holds the layer {twice[0]!r} that part "
-                                 f"{other!r} already gave; the parts of an answer hold disjoint layers (Contract "
-                                 "Rules 6.1).")
+                raise ValueError(f"{who}: part {plain_repr(part)} on {event.channel} holds the layer "
+                                 f"{plain_repr(twice[0])} that part {plain_repr(other)} already gave; the parts of an "
+                                 "answer hold disjoint layers (Contract Rules 6.1).")
         return True, (part, layers)
 
     def _check_answered_once(self, event: StreamEvent) -> list:
@@ -626,7 +627,7 @@ class Session(Source):
             free = [t for t in range(1, self._trial + 1) if (t, answer) not in self._answered]
             if rows > 1:
                 if len(free) < rows:
-                    where = '' if answer[1] is None else f' in part {answer[1]!r}'
+                    where = '' if answer[1] is None else f' in part {plain_repr(answer[1])}'
                     raise ValueError(f"Channel {event.channel!r} was answered twice{where}: "
                                      f"{rows} stimuli, {len(free)} trials not yet answered{where and ' in that part'}. "
                                      "Answer each requested channel once per trial (once per part).")
@@ -637,7 +638,7 @@ class Session(Source):
                 raise ValueError(f"Channel {event.channel!r} was answered twice for trial {trial}. "
                                  "Answer each requested channel once per trial.")
             raise ValueError(f"Channel {event.channel!r} was answered twice for trial {trial} in part "
-                             f"{answer[1]!r}. Answer each requested channel once per trial (once per part).")
+                             f"{plain_repr(answer[1])}. Answer each requested channel once per trial (once per part).")
         return [(trial, answer)]
 
     def _trials_named(self, label: Any) -> list:
@@ -719,7 +720,7 @@ def _part_of(channel: str, event: StreamEvent, who: str = 'the subject') -> Opti
         return None
     part = meta[PART_KEY]
     if not isinstance(part, str) or not part:
-        raise ValueError(f"meta[{PART_KEY!r}] must be a non-empty str; got {part!r}.")
+        raise ValueError(f"meta[{PART_KEY!r}] must be a non-empty str; got {plain_repr(part)}.")
     if parse_channel(channel)[0] != 'neural':
         raise ValueError(f"meta[{PART_KEY!r}] is a part of the neuroids of a neural answer; "
                          f"{channel!r} is not a neural channel.")
@@ -732,7 +733,8 @@ def _part_of(channel: str, event: StreamEvent, who: str = 'the subject') -> Opti
     except KeyError:
         layer = None
     if getattr(layer, 'dims', None) != ('neuroid',):
-        raise ValueError(f"{who}: part {part!r} on {channel} names no layer (no 'layer' coordinate on neuroid).")
+        raise ValueError(f"{who}: part {plain_repr(part)} on {channel} names no layer "
+                         "(no 'layer' coordinate on neuroid).")
     return part
 
 
@@ -802,20 +804,20 @@ def _join_parts(channel: str, events: list) -> Any:
     shown = _presentations(reference)
     for part, payload in others:
         if set(payload.dims) != set(reference.dims):
-            raise ValueError(f"{channel}: part {part!r} has the dimensions {payload.dims}, part {first!r} "
-                             f"{reference.dims}; the parts of an answer have the same dimensions.")
+            raise ValueError(f"{channel}: part {plain_repr(part)} has the dimensions {payload.dims}, part "
+                             f"{plain_repr(first)} {reference.dims}; the parts of an answer have the same dimensions.")
         other = _presentations(payload)
         for name in sorted(set(shown) | set(other), key=lambda name: (name == 'presentation', name)):
             if name not in shown or name not in other:
-                raise ValueError(f"{channel}: part {part!r} and part {first!r} differ in the presentation "
-                                 f"coordinate {name!r}: only one of them has it.")
+                raise ValueError(f"{channel}: part {plain_repr(part)} and part {plain_repr(first)} differ in the "
+                                 f"presentation coordinate {name!r}: only one of them has it.")
             a, b = shown[name], other[name]
             if not a.equals(b):
                 at = next((i for i in range(min(len(a), len(b))) if not a[i:i + 1].equals(b[i:i + 1])),
                           min(len(a), len(b)))
-                raise ValueError(f"{channel}: part {part!r} does not answer the presentations of part "
-                                 f"{first!r}: {name!r} differs first at presentation {at} "
-                                 f"({(a[at] if at < len(a) else b[at])!r}); "
+                raise ValueError(f"{channel}: part {plain_repr(part)} does not answer the presentations of part "
+                                 f"{plain_repr(first)}: {name!r} differs first at presentation {at} "
+                                 f"({plain_repr(a[at] if at < len(a) else b[at])}); "
                                  f"{len(a)} and {len(b)} presentations.")
     return xr.concat(list(joined.values()), dim='neuroid', coords='different', compat='equals',
                      join='exact') if others else reference
@@ -903,4 +905,4 @@ def _check_is_event(event: Any) -> None:
     """Refuse an object that is not a ``StreamEvent``: a session carries only events (rule 4.8)."""
     if not isinstance(event, StreamEvent):
         raise ValueError(f"A session carries only StreamEvent; got {type(event).__name__} "
-                         f"{event!r}. Wrap it as StreamEvent(channel, payload, t_ms).")
+                         f"{plain_repr(event)}. Wrap it as StreamEvent(channel, payload, t_ms).")

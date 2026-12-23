@@ -8,6 +8,7 @@ implicit: no stub, no placeholder, and no change to the experiment. This
 module holds the table projection that method and ``start_task`` share.
 """
 
+from .._messages import plain_repr
 from ..streaming import channel_declared
 
 
@@ -53,7 +54,7 @@ def _check_present(entry, columns):
     kind, _, column = entry.partition(':')
     if column and column not in columns:
         raise ValueError(f'TaskContext.present names column {column!r}, which the stimulus table '
-                         f'does not have; its columns are {sorted(columns)}.')
+                         f'does not have; its columns are {plain_repr(sorted(columns))}.')
     if not column and not columns & set(part_columns(kind)):
         raise ValueError(f'TaskContext.present names {entry!r}, which no stimulus column provides.')
 
