@@ -419,15 +419,18 @@ def test_a_raw_value_that_cannot_be_set_is_logged_plainly(caplog):
 
 
 def test_a_failed_reduction_of_raw_values_is_logged_plainly(caplog):
+    """``mean`` of a score goes through ``reduce`` on xarray 2022.3.0, and not on later xarray."""
     class Raw:
-        def reduce(self, *args, **kwargs):
+        def mean(self, *args, **kwargs):
             raise KeyError(S0)
+
+        reduce = mean
 
     score = Score([1., 2.], coords={'aggregation': ['center', 'error']}, dims=['aggregation'])
     score.attrs[Score.RAW_VALUES_KEY] = Raw()
     with caplog.at_level(logging.DEBUG, logger='brainscore_core.metrics'):
         score.mean(_apply_raw=True)
-    assert caplog.messages[-1] == "reduce on raw values failed: KeyError('s0')"
+    assert caplog.messages[-1] in [f"{name} on raw values failed: KeyError('s0')" for name in ('mean', 'reduce')]
 
 
 def test_a_logged_number_keeps_the_text_of_an_f_string(caplog):
