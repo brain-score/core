@@ -27,7 +27,7 @@ def find_submission_directory(work_dir):
     for item in path_list:
         if not item.startswith('.') and not item.startswith('_'):
             candidates.append(item)
-    if len(candidates) is 1:
+    if len(candidates) == 1:
         return candidates[0]
     logger.error('The zip file structure is not correct, we try to detect the correct directory')
     if 'sample-model-submission' in candidates:

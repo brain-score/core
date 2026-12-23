@@ -19,7 +19,7 @@ MODEL_SUBSET = ['hmax', 'alexnet', 'CORnet-S', 'resnet-50-robust', 'voneresnet-5
 
 
 class PluginTestRunner(EnvironmentManager):
-    """Runs plugin tests (requires "test.*\.py" for each plugin)
+    r"""Runs plugin tests (requires "test.*\.py" for each plugin)
     
     Usage examples (run `test_plugins.py` file in domain-specific brain-score library, e.g. `brainscore_language`):
 
