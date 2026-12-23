@@ -34,3 +34,13 @@ def test_scoring_dependency_is_required_without_domain_packages(dependency):
         and (requirement.marker is None or requirement.marker.evaluate({'extra': ''}))
         for requirement in requirements
     ), f'Standalone Core scoring must install {dependency} without Vision or extras'
+
+
+@pytest.mark.parametrize('dependency, accepted, refused', [
+    ('numpy', ['1.26.4', '2.5.5'], ['1.25.2', '3.0.0']),
+    ('pandas', ['2.3.3', '3.1.2'], ['2.2.3', '4.0.0']),
+    ('xarray', ['2022.3.0', '2026.12.0'], ['0.21.1']),
+])
+def test_bounds_accept_the_present_and_the_new_environment(dependency, accepted, refused):
+    requirement, = [r for r in _core_requirements() if canonicalize_name(r.name) == dependency]
+    assert [v for v in accepted + refused if requirement.specifier.contains(v)] == accepted

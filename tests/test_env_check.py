@@ -1,4 +1,6 @@
 """Tests for the dependency-pin drift check."""
+import pytest
+
 from brainscore_core import environment_check
 
 
@@ -71,7 +73,7 @@ def test_transformers_just_below_shipped_floor_flagged(monkeypatch):
 def test_describe_env_reports_passing_absent_and_drifted_rows(monkeypatch):
     from importlib.metadata import PackageNotFoundError
     from brainscore_core import environment_check
-    v = {"transformers": "4.57.1", "numpy": "2.0.0", "xarray": "2022.3.0"}
+    v = {"transformers": "4.57.1", "numpy": "3.0.0", "xarray": "2022.3.0"}
 
     def _version(package):
         if package not in v:
@@ -81,13 +83,23 @@ def test_describe_env_reports_passing_absent_and_drifted_rows(monkeypatch):
     assert environment_check.describe_env() == [
         ("transformers", "4.57.1", ">=4.57,<6", True),
         ("scikit-learn", None, ">=1.7,<1.8", None),
-        ("numpy", "2.0.0", ">=1.21,<2", False),
-        ("xarray", "2022.3.0", "==2022.3.0", True),
+        ("numpy", "3.0.0", ">=1.26,<3", False),
+        ("xarray", "2022.3.0", ">=2022.3.0", True),
     ]
 
 
+@pytest.mark.parametrize('package, installed, within', [
+    ('numpy', '1.25.2', False), ('numpy', '1.26.4', True), ('numpy', '2.5.5', True), ('numpy', '3.0.0', False),
+    ('xarray', '0.17.0', False), ('xarray', '2022.3.0', True), ('xarray', '2026.12.0', True),
+])
+def test_present_and_new_versions_are_within_bounds(monkeypatch, package, installed, within):
+    versions = {"transformers": "5.27.1", "scikit-learn": "1.7.2", "numpy": "1.26.4", "xarray": "2022.3.0"}
+    monkeypatch.setattr(environment_check, "version", {**versions, package: installed}.get)
+    drift = environment_check.check_env_bounds()
+    assert [message.split('==')[0] for message in drift] == ([] if within else [package])
+
+
 def test_warn_on_drift_warns_with_the_drift(monkeypatch):
-    import pytest
     from brainscore_core import environment_check
     monkeypatch.setattr(environment_check, "check_env_bounds",
                         lambda: ["numpy==2.0.0 is outside"])
