@@ -15,6 +15,8 @@ Kept dependency-free (dataclasses + typing only) so ``brainscore_core`` stays li
 from dataclasses import dataclass
 from typing import Any, Optional
 
+from brainscore_core._messages import plain_repr
+
 __all__ = [
     'ExecutionPlan',
 ]
@@ -31,13 +33,13 @@ def _positive_int(value, name):
     import operator
     # reject Python bool AND numpy bool_ (both pass operator.index as 0/1)
     if isinstance(value, bool) or type(value).__name__ == 'bool_':
-        raise ValueError(f"{name} must be an integer, got {value!r}")
+        raise ValueError(f"{name} must be an integer, got {plain_repr(value)}")
     try:
         ivalue = operator.index(value)
     except TypeError:
-        raise ValueError(f"{name} must be an integer, got {value!r}")
+        raise ValueError(f"{name} must be an integer, got {plain_repr(value)}")
     if ivalue <= 0:
-        raise ValueError(f"{name} must be a positive integer, got {value!r}")
+        raise ValueError(f"{name} must be a positive integer, got {plain_repr(value)}")
     return ivalue
 
 
@@ -156,7 +158,7 @@ class ExecutionPlan:
             _set(self, 'part_copy_bytes', _positive_int(self.part_copy_bytes, 'part_copy_bytes'))
         if not isinstance(self.runs_ceiling_metric, bool):
             raise ValueError(
-                f"runs_ceiling_metric must be a bool, got {self.runs_ceiling_metric!r}")
+                f"runs_ceiling_metric must be a bool, got {plain_repr(self.runs_ceiling_metric)}")
         if (self.metric_category is not None
                 and self.metric_category not in _VALID_METRIC_CATEGORIES):
             raise ValueError(

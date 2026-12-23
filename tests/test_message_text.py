@@ -2,6 +2,7 @@
 
 On numpy 2 the ``repr`` of a numpy scalar names its type (``np.str_('s0')``). Each test gives such scalars and asserts
 the exact text, so on numpy 1 it holds the text itself and on numpy 2 it finds a scalar that a message formats bare."""
+import logging
 import re
 
 import numpy as np
@@ -10,12 +11,17 @@ import pytest
 
 from brainscore_core._messages import plain_repr
 from brainscore_core.contract import TaskContext
+from brainscore_core.execution_plan import ExecutionPlan, _positive_int
 from brainscore_core.io_catalog import _check_motor, _check_neural, _normalise_shape_validator_result
+from brainscore_core.legacy_facade import LegacyBenchmarkFacade, _stimulus_columns
+from brainscore_core.metrics import Score
 from brainscore_core.response_formats import _check_one_record, _collect, _missing, response_record
 from brainscore_core.responses import Choice, Segments, Text, trial_prompt
+from brainscore_core.session_drivers import task_input_channels
 from brainscore_core.streaming import PART_KEY, Session, StreamEvent, _check_is_event, join_events
 from brainscore_core.supported_data_standards.brainio.assemblies import BehavioralAssembly, NeuroidAssembly
 from brainscore_core.supported_data_standards.brainio.stimuli import StimulusSet
+from brainscore_core.supported_data_standards.brainio.upload_validator import ValidationError, validate_stimulus_set
 
 CHOICE, IT = 'behavior:choice', 'neural:IT'
 IDS = np.array(['s0', 's1'])
@@ -276,3 +282,75 @@ def test_an_object_that_is_no_event_is_shown_plainly():
     with pytest.raises(ValueError, match=_exactly(
             "A session carries only StreamEvent; got str_ 's0'. Wrap it as StreamEvent(channel, payload, t_ms).")):
         _check_is_event(S0)
+
+
+# --- the other modules -------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize('value, text', [
+    (np.float64(3), 'n must be an integer, got 3.0'), (np.bool_(True), 'n must be an integer, got True'),
+    (np.int64(0), 'n must be a positive integer, got 0')])
+def test_a_refused_count_is_a_plain_number(value, text):
+    with pytest.raises(ValueError, match=_exactly(text)):
+        _positive_int(value, 'n')
+
+
+def test_a_refused_flag_of_a_plan_is_plain():
+    with pytest.raises(ValueError, match=_exactly('runs_ceiling_metric must be a bool, got True')):
+        ExecutionPlan(1, runs_ceiling_metric=np.bool_(True))
+
+
+def test_the_columns_of_a_table_are_shown_plainly():
+    table = StimulusSet(pd.DataFrame({name: ['a'] for name in np.array(['stimulus_id', 'text'])}))
+    with pytest.raises(ValueError, match=_exactly(
+            "TaskContext.present names column 'word', which the stimulus table does not have; its columns are "
+            "['stimulus_id', 'text'].")):
+        task_input_channels(table, TaskContext(response=Text(), present=('text:word',)))
+
+
+def test_repeated_stimuli_are_named_plainly_to_the_old_benchmark():
+    table = pd.DataFrame({'stimulus_id': ['s0', 's0', 's1'], 'word': ['a', 'b', 'c']})
+    with pytest.warns(UserWarning, match=_exactly(
+            "1 stimulus_id(s) of the answer occur more than once in the presented table (for example ['s0']); the "
+            'facade cannot tell which row an answer belongs to, so the answer reaches the old benchmark without the '
+            'stimulus columns it lacks.')):
+        assert _stimulus_columns({'stimulus_id': IDS}, table) == {}
+
+
+def test_several_recorded_regions_are_shown_plainly():
+    facade = object.__new__(LegacyBenchmarkFacade)
+    facade._record = np.array(['V4', 'IT'])
+    with pytest.raises(ValueError, match=_exactly(
+            "look_at returns one region; several were requested (['V4', 'IT']). Use a session with one neural channel "
+            "per region, for example stimulus_session(stimuli, ['neural:V4', 'neural:IT']).")):
+        facade._neural_channel('look_at')
+
+
+def test_stimuli_without_a_path_are_named_plainly():
+    table = StimulusSet(pd.DataFrame({'stimulus_id': pd.Series(list(IDS), dtype=object), 'word': ['a', 'b']}))
+    table.stimulus_paths = {}
+    with pytest.raises(ValidationError, match=_exactly("x: Missing stimulus paths for IDs: ['s0', 's1']")):
+        validate_stimulus_set(table, 'x')
+
+
+def test_a_raw_value_that_cannot_be_set_is_logged_plainly(caplog):
+    class Raw:
+        def __setitem__(self, key, value):
+            raise KeyError(S0)
+
+    score = Score([1., 2.], coords={'aggregation': ['center', 'error']}, dims=['aggregation'])
+    score.attrs[Score.RAW_VALUES_KEY] = Raw()
+    with caplog.at_level(logging.DEBUG, logger='brainscore_core.metrics'):
+        score[{'aggregation': np.int64(0)}] = np.float64(3)
+    assert caplog.messages[-1] == "failed to set {'aggregation': 0}=3.0 on raw values: KeyError('s0')"
+
+
+def test_a_failed_reduction_of_raw_values_is_logged_plainly(caplog):
+    class Raw:
+        def reduce(self, *args, **kwargs):
+            raise KeyError(S0)
+
+    score = Score([1., 2.], coords={'aggregation': ['center', 'error']}, dims=['aggregation'])
+    score.attrs[Score.RAW_VALUES_KEY] = Raw()
+    with caplog.at_level(logging.DEBUG, logger='brainscore_core.metrics'):
+        score.mean(_apply_raw=True)
+    assert caplog.messages[-1] == "reduce on raw values failed: KeyError('s0')"
