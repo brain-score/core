@@ -51,6 +51,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
+from ._messages import plain_repr
+
 __all__ = [
     'argmax', 'softmax', 'softmax_argmax', 'response_record',
 ]
@@ -287,7 +289,7 @@ def _log_probability_problems(record) -> List[str]:
     if truncation != 'none' and not (isinstance(truncation, int) and not isinstance(truncation, bool)
                                      and truncation > 0):
         problems.append(f"tokenization truncation is 'none' or the model's window (a positive "
-                        f'int), not {truncation!r}')
+                        f'int), not {plain_repr(truncation)}')
     return problems
 
 
@@ -557,7 +559,7 @@ def _assembly_rows(fmt, channel, payload, event, session, ledger):
     if named is not None:
         named = list(named) if isinstance(named, (list, tuple)) else [named]
         if ids != named:
-            raise ValueError(f'the event answers stimuli {named}, but its rows are {ids}')
+            raise ValueError(f'the event answers stimuli {plain_repr(named)}, but its rows are {plain_repr(ids)}')
     segment = fmt == 'log_probabilities' and record['parameters'].get('layout') == 'segment'
     from .responses import Segments
     if isinstance(_response_of(session), Segments) and not segment:
@@ -571,7 +573,7 @@ def _assembly_rows(fmt, channel, payload, event, session, ledger):
         axis = list(payload['choice'].values)
         if [str(a) for a in axis] != [str(i) for i in range(1, len(axis) + 1)]:
             raise ValueError(f'the choice axis of a segment answer is the positions 1 to '
-                             f'{len(axis)}, not {axis}')
+                             f'{len(axis)}, not {plain_repr(axis)}')
         if ledger is not None and isinstance(_response_of(session), Segments):
             # One position for each requested part, from the row's parts (repeats included).
             seen = Counter()
@@ -580,7 +582,7 @@ def _assembly_rows(fmt, channel, payload, event, session, ledger):
                                        + seen[stimulus_id])
                 seen[stimulus_id] += 1
                 if parts is not None and len(parts) != len(axis):
-                    raise ValueError(f'stimulus {stimulus_id!r} asks for {len(parts)} parts, but '
+                    raise ValueError(f'stimulus {plain_repr(stimulus_id)} asks for {len(parts)} parts, but '
                                      f'the answer has {len(axis)} positions')
     elif fmt in _AXIS_FORMATS:
         axis = list(payload['choice'].values)
@@ -600,8 +602,8 @@ def _assembly_rows(fmt, channel, payload, event, session, ledger):
                                  'assembly each)')
             for stimulus_id, expected in expected_axes:
                 if expected is not None and [str(a) for a in axis] != [str(e) for e in expected]:
-                    raise ValueError(f'the choice axis is {axis}, not the options '
-                                     f'{expected} of stimulus {stimulus_id!r}')
+                    raise ValueError(f'the choice axis is {plain_repr(axis)}, not the options '
+                                     f'{plain_repr(expected)} of stimulus {plain_repr(stimulus_id)}')
     if fmt == 'choice':
         known = np.isnan(values) | (values == 0) | (values == 1)
         if not known.all():
@@ -673,9 +675,9 @@ def _check_occurrences(channel, ids, ledger) -> None:
             raise ValueError('an answer row names no stimulus_id, so it cannot be '
                              'matched to a trial of the table')
         if stimulus_id not in ledger.counts:
-            raise ValueError(f'stimulus {stimulus_id!r} is not in this session')
+            raise ValueError(f'stimulus {plain_repr(stimulus_id)} is not in this session')
         if answered[stimulus_id] + count > ledger.counts[stimulus_id]:
-            raise ValueError(f'stimulus {stimulus_id!r} is answered more often than '
+            raise ValueError(f'stimulus {plain_repr(stimulus_id)} is answered more often than '
                              f'the table has it ({ledger.counts[stimulus_id]})')
 
 
@@ -698,7 +700,7 @@ def _rows(channel, payload, event, session):
     states, why = _states(fmt, values, coords, record, _response_of(session))
     supplied = coords.pop('response_state', None)
     if supplied is not None and list(supplied) != states:
-        raise ValueError(f'the supplied states {list(supplied)} contradict the '
+        raise ValueError(f'the supplied states {plain_repr(list(supplied))} contradict the '
                          f'values, which give {states}')
     # A missing trial keeps the reason its producer gives (why there is no answer); every
     # other reason is the format's own.
@@ -912,7 +914,7 @@ def _missing(channel, session, stimulus_ids: list, reason: str, template=None,
                        if ledger is not None and n else None)
             axis = _axis(session, options)
         if axis is None:
-            raise ValueError(f'{channel}: trials {stimulus_ids[:5]} have no answer and their '
+            raise ValueError(f'{channel}: trials {plain_repr(stimulus_ids[:5])} have no answer and their '
                              'options are not known, so they cannot be stored as missing')
         dtype = (template.values.dtype if template is not None
                  else np.float64 if fmt == 'log_probabilities' else np.float32)
@@ -984,7 +986,7 @@ def _check_one_record(channel, answers) -> None:
     for record in records[1:]:
         if record != records[0]:
             raise ValueError(f'{channel}: the answers carry different response records '
-                             f'({records[0]!r} and {record!r}), so they cannot be one assembly; '
+                             f'({plain_repr(records[0])} and {plain_repr(record)}), so they cannot be one assembly; '
                              'each stored answer is in session.emitted')
 
 
@@ -1003,8 +1005,8 @@ def _collect(channel, answers: list):
     axis = next((list(a['choice'].values) for a in answers if 'choice' in a.dims), None)
     for answer in answers:
         if axis is not None and list(answer['choice'].values) != axis:
-            raise ValueError(f'{channel}: the answers have different choice axes ({axis} and '
-                             f"{list(answer['choice'].values)}), so they cannot be one assembly; "
+            raise ValueError(f'{channel}: the answers have different choice axes ({plain_repr(axis)} and '
+                             f"{plain_repr(list(answer['choice'].values))}), so they cannot be one assembly; "
                              'each stored answer is in session.emitted')
     names = list(dict.fromkeys(name for _, coords in parts for name in coords))
     merged = {}

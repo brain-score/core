@@ -32,6 +32,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 import numpy as np
 
+from ._messages import plain_repr
 from .streaming import PART_KEY, StreamEvent, parse_channel
 
 __all__ = [
@@ -293,7 +294,7 @@ def _normalise_shape_validator_result(label: str, result: object) -> List[str]:
         return [f"{label}: {result}"]
     if isinstance(result, Iterable):
         return [f"{label}: {warning}" for warning in result]
-    return [f"{label}: shape_validator returned unsupported result {result!r}"]
+    return [f"{label}: shape_validator returned unsupported result {plain_repr(result)}"]
 
 
 def validate(
@@ -404,7 +405,7 @@ def _number(value) -> bool:
 def _act_problem(act, acts: Mapping[str, tuple]) -> Optional[str]:
     name = act.get("act") if isinstance(act, dict) else None
     if name not in acts:
-        return f"{act!r} is not an act {{'act': name, fields}} with a name of {sorted(acts)}"
+        return f"{plain_repr(act)} is not an act {{'act': name, fields}} with a name of {sorted(acts)}"
     required, optional = acts[name]
     fields = set(act) - {"act"}
     if not required <= fields <= required | optional:
@@ -412,22 +413,22 @@ def _act_problem(act, acts: Mapping[str, tuple]) -> Optional[str]:
             + f", not {sorted(fields)}"
     for field in fields & {"key", "text"}:
         if not isinstance(act[field], str) or not act[field]:
-            return f"{name}: {field} is a nonempty str, not {act[field]!r}"
+            return f"{name}: {field} is a nonempty str, not {plain_repr(act[field])}"
     if "id" in fields and not (isinstance(act["id"], str) and 0 < len(act["id"]) <= 64 and "\n" not in act["id"]):
-        return f"{name}: id is a name of 1 to 64 characters on one line, not {act['id']!r}"
+        return f"{name}: id is a name of 1 to 64 characters on one line, not {plain_repr(act['id'])}"
     for field in fields & {"x", "y", "ms", "force"}:
         if not _number(act[field]):
-            return f"{name}: {field} is a finite number, not {act[field]!r}"
+            return f"{name}: {field} is a finite number, not {plain_repr(act[field])}"
     if name == "wait" and act["ms"] < 0:
-        return f"wait: ms is 0 or more, not {act['ms']!r}"
+        return f"wait: ms is 0 or more, not {plain_repr(act['ms'])}"
     if name == "stroke":
         points = act["points"]
         if not isinstance(points, (list, tuple)) or not points or not all(
                 isinstance(point, (list, tuple)) and len(point) == 2 and all(map(_number, point))
                 for point in points):
-            return f"stroke: points is a nonempty list of [x, y] pairs, not {points!r}"
+            return f"stroke: points is a nonempty list of [x, y] pairs, not {plain_repr(points)}"
         if "force" in act and not 0 < act["force"] <= 1:
-            return f"stroke: force is above 0 and at most 1, not {act['force']!r}"
+            return f"stroke: force is above 0 and at most 1, not {plain_repr(act['force'])}"
     return None
 
 
@@ -481,7 +482,7 @@ def _check_neural(payload, event=None, session=None) -> List[str]:
         asked = session.time_bins if session is not None else None
         if "time_bin" in dims and asked is not None and len(asked) > 1 and payload.sizes["time_bin"] != len(asked):
             return [f"{who} has {payload.sizes['time_bin']} time bins; the session asks {len(asked)} "
-                    f"({[tuple(pair) for pair in asked]})"]
+                    f"({plain_repr([tuple(pair) for pair in asked])})"]
     values = np.asarray(getattr(payload, "values", payload))
     if values.dtype.kind not in "biufc":
         return [f"{who} holds values of the kind {values.dtype}; a neural answer holds numbers"]
@@ -512,7 +513,7 @@ def _check_pads(who: str, payload, values, dims) -> List[str]:
     if not empty:
         return []
     names = _presentation_names(payload, np.isin(np.arange(len(rows)), empty))
-    return [f"{who} has no value for {len(names)} stimuli (for example {list(names[:3])}): each of their time "
+    return [f"{who} has no value for {len(names)} stimuli (for example {names[:3].tolist()}): each of their time "
             "bins is a pad (NaN in every neuroid)"]
 
 
@@ -524,14 +525,14 @@ def _not_finite(who: str, payload, bad) -> str:
         return f"{who} holds {int(bad.sum())} values that are not numbers (NaN or infinite)"
     where = {dim: bad.any(axis=tuple(i for i in range(bad.ndim) if i != axis)) for axis, dim in enumerate(dims)}
     try:
-        layers = sorted(set(np.asarray(payload["layer"].values)[where["neuroid"]].astype(str)))
+        layers = sorted(set(np.asarray(payload["layer"].values)[where["neuroid"]].astype(str).tolist()))
     except (KeyError, IndexError):
         layers = ["response"]
     stimuli = _presentation_names(payload, where["presentation"])
     bins = (f" in {int(where['time_bin'].sum())} of {len(where['time_bin'])} time bins"
             if "time_bin" in where else "")
     return (f"{who} (layers {layers}) holds {int(bad.sum())} values that are not numbers (NaN or infinite){bins}, "
-            f"for {len(stimuli)} stimuli (for example {list(stimuli[:3])}). Repair the model so that each value it "
+            f"for {len(stimuli)} stimuli (for example {stimuli[:3].tolist()}). Repair the model so that each value it "
             "gives for the region is a finite number")
 
 
